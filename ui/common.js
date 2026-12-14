@@ -40,5 +40,5 @@ export const duration = (ms) =>
         : ms >= 1000
           ? (ms / 1000).toFixed(2) + ' s'
           : (ms < 10 ? Number(ms.toFixed(2)) : Math.round(ms)) + ' ms';
-export const key = (g) => (g ? g.symbol + (g.factory ? '()' : '') : '');
+export const key = (g) => (g ? g.target || g.symbol + (g.factory ? '()' : '') : '');
 export const pretty = (v) => JSON.stringify(v, null, 2);

@@ -1,6 +1,18 @@
 'use strict';
 function enrich(graph, source) {
     if (!source || graph.symbol !== source.symbol || graph.factory !== source.factory) return graph;
+    if (graph.sourceFallback && source.nodes.length) {
+        return {
+            ...source,
+            ...graph,
+            kind: source.kind,
+            fields: source.fields,
+            nodes: source.nodes,
+            edges: source.edges,
+            inputs: graph.inputs || source.inputs,
+            outputs: graph.outputs || source.outputs,
+        };
+    }
     // Keep runtime topology authoritative. Match LCEL positions only for simple, equal-length sequences.
     const simple =
         source.kind === 'LangChain' &&
@@ -39,6 +51,7 @@ function enrich(graph, source) {
 }
 function sample(graph) {
     const input = {};
+    if (graph?.sample && typeof graph.sample === 'object') return JSON.stringify(graph.sample, null, 2);
     const names = graph?.fields.map((f) => f.name) || [];
     if (names.includes('messages')) input.messages = [{ role: 'user', content: 'Hello' }];
     else if (names.includes('question'))
@@ -71,4 +84,23 @@ function traceFor(calls, id) {
     const top = matches.filter((c) => c.kind === 'node');
     return top.length ? top : matches;
 }
-module.exports = { enrich, sample, changedFields, traceFor };
+// A large Python call graph is navigated one function at a time. Keep the
+// complete edge list in the inspector and let search reach every indexed node.
+function neighborhood(graph, id) {
+    if (!graph?.callGraph) return graph;
+    const inbound = graph.edges.filter((edge) => edge.to === id && edge.from !== id).slice(0, 3);
+    const outgoing = graph.edges
+        .filter((edge) => edge.from === id)
+        .sort((a, b) => Number(b.label === 'await') - Number(a.label === 'await'))
+        .slice(0, 7);
+    const edges = [...inbound, ...outgoing];
+    const visible = new Set([id, ...edges.flatMap((edge) => [edge.from, edge.to])]);
+    return {
+        ...graph,
+        edges,
+        nodes: graph.nodes.filter((node) => visible.has(node.id)),
+        allNodes: graph.nodes,
+        focus: id,
+    };
+}
+module.exports = { enrich, sample, changedFields, traceFor, neighborhood };

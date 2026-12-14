@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from contextlib import ExitStack
 import importlib.util
 import inspect
 import json
@@ -21,9 +22,11 @@ from itertools import islice
 
 if __package__:
     from .resources import redact, safe_strings
+    from . import class_runtime
     from . import observations as obs
 else:
     from resources import redact, safe_strings
+    import class_runtime
     import observations as obs
 
 
@@ -104,7 +107,22 @@ def load_module(file):
             [str(root), str(path.parent), str(Path.cwd()), str(Path.cwd() / "src")]
         )
     )
-    name = ".".join([*package, path.stem]) if package else "_agent_graph_entry"
+    if package:
+        # Let Python initialize each parent before the leaf. An __init__.py can
+        # itself re-export this agent, in which case import_module reuses it.
+        name = ".".join(
+            package if path.name == "__init__.py" else [*package, path.stem]
+        )
+        module = importlib.import_module(name)
+        if (
+            not getattr(module, "__file__", None)
+            or Path(module.__file__).resolve() != path
+        ):
+            raise ImportError(
+                f"The selected environment resolved {name} to a different file."
+            )
+        return module
+    name = "_agent_graph_entry"
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
@@ -112,22 +130,89 @@ def load_module(file):
     return module
 
 
-async def target(request):
-    module = load_module(request["path"])
+async def target(request, stack):
     symbol = request["symbol"]
     if not symbol.isidentifier() or symbol.startswith("__"):
         raise ValueError("Choose a module-level variable or zero-argument factory.")
+    if request.get("adapter") == "agents_hub" and request.get("factory"):
+        return class_runtime.Hub(request, stack)
+    module = load_module(request["path"])
     if symbol not in vars(module):
         raise ValueError(
             f"No module-level target named '{symbol}'. Choose another target."
         )
     value = vars(module)[symbol]
-    if request.get("factory"):
+    member = request.get("member")
+    is_class = inspect.isclass(value)
+    if is_class and not request.get("factory"):
+        raise ValueError(f"Choose {symbol}() to instantiate this class.")
+    if member and (
+        not is_class or not member.isidentifier() or member.startswith("__")
+    ):
+        raise ValueError("Invalid graph method.")
+    if request.get("factory") and not (member and request.get("static")):
+        if is_class:
+            try:
+                inspect.signature(value).bind()
+            except TypeError as exc:
+                raise ValueError(
+                    f"{symbol} needs constructor arguments. Expose a zero-argument factory in the module."
+                ) from exc
+            except ValueError:
+                pass
         value = value()
         if inspect.isawaitable(value):
             value = await value
-    if not hasattr(value, "get_graph") and hasattr(value, "compile"):
-        value = value.compile()
+    if member:
+        factory = getattr(value, member)
+        if callable(factory):
+            try:
+                inspect.signature(factory).bind()
+            except TypeError as exc:
+                raise ValueError(
+                    f"{member} takes arguments. Use a zero-argument wrapper."
+                ) from exc
+            value = factory()
+        else:
+            value = factory
+        if inspect.isawaitable(value):
+            value = await value
+        is_class = False
+    if callable(getattr(value, "atransform", None)) and any(
+        cls.__module__.split(".")[0] == "agentomatic" for cls in type(value).__mro__
+    ):
+        return class_runtime.Agentomatic(value)
+    if not any(
+        callable(getattr(value, key, None))
+        for key in ("get_graph", "invoke", "ainvoke")
+    ):
+        if is_class:
+            builder = next(
+                (
+                    getattr(value, key)
+                    for key in ("build_graph", "create_graph", "make_graph")
+                    if callable(getattr(value, key, None))
+                ),
+                None,
+            )
+            if builder:
+                inspect.signature(builder).bind()
+                value = builder()
+                if inspect.isawaitable(value):
+                    value = await value
+            else:
+                for attr in ("graph", "agent", "runnable", "chain"):
+                    candidate = getattr(value, attr, None)
+                    if any(
+                        callable(getattr(candidate, key, None))
+                        for key in ("get_graph", "ainvoke", "invoke", "compile")
+                    ):
+                        value = candidate
+                        break
+        if not hasattr(value, "get_graph") and callable(
+            getattr(value, "compile", None)
+        ):
+            value = value.compile()
     if (
         not hasattr(value, "get_graph")
         and not hasattr(value, "invoke")
@@ -231,6 +316,8 @@ def describe(value, request):
         fields=[],
         runtime=True,
     )
+    if request.get("target"):
+        graph["target"] = request["target"]
     getter = getattr(value, "get_graph", None)
     if getter:
         params = parameters(getter)
@@ -282,6 +369,7 @@ def describe(value, request):
                 }
             )
     else:
+        graph["sourceFallback"] = True
         graph["nodes"].append(
             dict(id="runnable", kind="function", name=request["symbol"])
         )
@@ -571,11 +659,16 @@ def callback(emit, graph):
 
 
 async def execute(request, emit, reader=None):
+    with ExitStack() as stack:
+        return await execute_target(request, emit, reader, stack)
+
+
+async def execute_target(request, emit, reader, stack):
     if request["action"] != "debug":
         obs.sqlite_observer(emit)
     env = request.get("envNames") or []
     try:
-        value = await target(request)
+        value = await target(request, stack)
     finally:
         if env:
             emit(dict(type="environment", present=obs.environment_status(env)))
@@ -614,7 +707,9 @@ async def execute(request, emit, reader=None):
     profile = None
     handler = None
     if request["action"] == "run":
-        if accepts_config:
+        if isinstance(value, (class_runtime.Agentomatic, class_runtime.Hub)):
+            value.visits = class_runtime.Visits(emit, clean, MAX_VISITS)
+        elif accepts_config:
             try:
                 handler = callback(emit, graph or {"nodes": [], "kind": ""})
                 config["callbacks"] = [handler]

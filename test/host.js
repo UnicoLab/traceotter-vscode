@@ -68,11 +68,11 @@ async function run() {
     await execute('workbench.action.closeSidebar');
     await execute('workbench.action.closeAuxiliaryBar');
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root, 'support.py')));
-    await vscode.window.showTextDocument(doc);
     const browser = await chromium.connectOverCDP(
         'http://127.0.0.1:' + process.env.AGENT_GRAPH_TEST_CDP_PORT,
     );
-    await execute('agentGraph.open');
+    // Attach before activation creates the webview, so Playwright can observe its navigation.
+    await vscode.window.showTextDocument(doc);
     let frame = await until(async () => {
         for (const page of browser.contexts()[0].pages()) {
             for (const f of page.frames()) {
@@ -340,7 +340,9 @@ async function run() {
             }
             console.log('Verified Deep Agents, swarm and supervisor handoffs in the installed extension.');
         }
+        await require('./source-host')({ vscode, root, page, until, execute, previews });
     } catch (e) {
+        if (process.env.AGENT_GRAPH_TEST_SOURCES || frame.isDetached()) throw e;
         console.log((await frame.locator('body').innerText()).slice(0, 1800));
         console.error(e);
         if (previews)

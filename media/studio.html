@@ -65,11 +65,14 @@
             <div id="stage"></div>
             <div id="empty" hidden>
                 <svg class="icon"><use href="#i-graph" /></svg>
-                <h2>No graph found in source</h2>
-                <p>
-                    Choose Load and enter a runnable variable or zero-argument factory to inspect a dynamic
-                    graph.
-                </p>
+                <h2 id="empty-title">No graph found in source</h2>
+                <p id="empty-hint">Open an agent definition or load a dynamic target.</p>
+                <div class="empty-actions">
+                    <button class="primary" id="neighbor" hidden></button>
+                    <button id="pick-agent">Find agent</button>
+                    <button id="retry-preview" hidden>Retry preview</button>
+                    <button id="load-target">Load target</button>
+                </div>
             </div>
             <div id="legend"><span class="solid"></span>Direct<span class="dash"></span>Conditional</div>
             <div id="counts"></div>
@@ -102,6 +105,7 @@
             <button data-tab="state">State</button>
             <button data-tab="prompts">Prompts</button>
             <button data-tab="trace">Trace<span id="badge" hidden></span></button>
+            <button data-tab="architecture">Architecture</button>
         </nav>
         <nav class="lab" aria-label="Analysis">
             <button data-tab="rag">RAG<span id="rag-count" hidden></span></button>

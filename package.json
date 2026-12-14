@@ -2,7 +2,7 @@
   "name": "agent-graph-studio",
   "displayName": "TraceOtter",
   "description": "Visualize LangGraph, LangChain and Deep Agents in Python. Debug RAG, inspect agent handoffs, follow state and profile memory.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "UnicoLab",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -52,6 +52,12 @@
         "icon": "$(type-hierarchy)"
       },
       {
+        "command": "agentGraph.architecture",
+        "title": "Explore Agent Architecture",
+        "category": "TraceOtter",
+        "icon": "$(organization)"
+      },
+      {
         "command": "agentGraph.pick",
         "title": "Open Agent from Workspace",
         "category": "TraceOtter",
@@ -98,6 +104,11 @@
       ],
       "explorer/context": [
         {
+          "command": "agentGraph.pick",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "navigation@8"
+        },
+        {
           "command": "agentGraph.open",
           "when": "resourceExtname == .py",
           "group": "navigation@8"
@@ -111,13 +122,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Python executable. Defaults to the selected Python environment, then .venv, then Python on PATH. Supports ${workspaceFolder}."
+          "description": "Python executable. Defaults to the nearest nested .venv, selected Python environment, workspace .venv, then Python on PATH. Supports ${workspaceFolder}."
         },
         "agentGraph.autoShowGraph": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "resource",
-          "description": "Open a live graph beside recognized Python files automatically."
+          "description": "Automatically preview trusted Python files with agent declarations or framework imports. This never loads or runs project code."
         },
         "agentGraph.timeoutSeconds": {
           "type": "integer",

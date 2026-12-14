@@ -121,3 +121,64 @@ test('workspace picker resolves graphs only from indexed Python files', () => {
         { name: 'second', symbol: 'build', file },
     ]);
 });
+
+test('automatic discovery handles imports, SDK classes and hosted agents, ignoring strings and comments', () => {
+    const { detect } = require('../src/discovery');
+    for (const snippet of [
+        'import langchain as lc',
+        'from langgraph.graph import StateGraph as Builder',
+        'import json, langchain_core',
+        'from langchain_openai import ChatOpenAI',
+        'from deepagents import create_deep_agent',
+        'class Example(BaseGraphAgent[State]): pass',
+        'class Example(GraphAgent[Request, Response]): pass',
+        'class ServiceAgent(Other):\n    async def execute(self,ctx): pass',
+        'agent = MyAgent(client)',
+        'work = self.new_graph()',
+    ])
+        assert.ok(detect(snippet), snippet);
+    for (const text of [
+        '# import langgraph',
+        '"""from langchain import x"""',
+        'result = "StateGraph(State)"',
+        'from langchaintest import app',
+        'class Plain:\n    def run(self): pass',
+    ])
+        assert.equal(detect(text), undefined);
+});
+
+test('call navigation shows direct neighbors and retains the searchable set', () => {
+    const { neighborhood } = require('../ui/model.cjs');
+    const graph = {
+        callGraph: true,
+        nodes: ['one', 'two', 'three', 'four'].map((id) => ({ id })),
+        edges: [
+            { from: 'one', to: 'two' },
+            { from: 'two', to: 'three' },
+            { from: 'three', to: 'four' },
+        ],
+    };
+    const view = neighborhood(graph, 'two');
+    assert.deepEqual(
+        view.nodes.map((n) => n.id),
+        ['one', 'two', 'three'],
+    );
+    assert.equal(view.allNodes.length, 4);
+    assert.equal(view.edges.length, 2);
+});
+test('runtime measurements preserve source topology when an SDK has no get_graph', () => {
+    const source = {
+        symbol: 'Agent',
+        factory: true,
+        nodes: [{ id: 'one' }],
+        edges: [],
+        kind: 'Agent graph',
+        fields: [],
+    };
+    const result = enrich(
+        { ...source, runtime: true, sourceFallback: true, nodes: [{ id: 'runnable' }] },
+        source,
+    );
+    assert.deepEqual(result.nodes, source.nodes);
+    assert.ok(result.runtime);
+});

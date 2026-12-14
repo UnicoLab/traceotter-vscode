@@ -1,5 +1,6 @@
 import { el, button, icon, glyph, duration, get, pretty, endpoint } from './common';
 import { changedFields, traceFor } from './model.cjs';
+import { projectDetails } from './architecture';
 import { retrieval } from './retrieval';
 import { related, resources, routes, performancePanel, bytes } from './lab';
 
@@ -73,11 +74,38 @@ function nodeDetails(out, s, n, actions) {
         head.append(link);
     }
     out.append(head);
+    if (s.graph.callGraph) {
+        const tools = el('div', 'chips');
+        tools.append(
+            button('Add breakpoint', () => actions.source({ id: n.id, breakpoint: true }), 'link', 'debug'),
+        );
+        if (n.id !== s.graph.entry)
+            tools.append(button('Back to entry', () => actions.select(s.graph.entry), 'link', 'left'));
+        out.append(tools);
+        if (n.id === s.graph.entry) {
+            out.append(
+                note(
+                    'Arrows show possible Python calls. Select a function to explore its callers and callees, or search across all functions with Enter.',
+                ),
+            );
+            if (s.graph.partial)
+                out.append(note('This is a partial map. Deeper calls and dynamic dispatch may be missing.'));
+            if (typeof s.graph.constructor === 'string')
+                out.append(el('code', 'signature', s.graph.constructor));
+            out.append(note('Start your host in the Python debugger to supply its execution context.'));
+        }
+    }
     if (n.id.includes(':')) out.append(note('Graph path · ' + n.id.split(':').join(' › ')));
     if (n.description) out.append(el('p', 'description', n.description));
     if (n.signature) out.append(el('code', 'signature', n.signature));
     if (n.implementation && !n.signature && !endpoint(n))
         out.append(el('code', 'signature', n.implementation));
+    if (n.calls?.length) {
+        out.append(heading('Calls in source', n.calls.length));
+        const calls = el('div', 'chips');
+        for (const name of n.calls) calls.append(el('code', 'chip', name));
+        out.append(calls);
+    }
     if (n.model) out.append(note('Model · ' + n.model));
     if (n.tools?.length) out.append(heading('Tools'), el('code', 'signature', n.tools.join(', ')));
     related(out, s, n, actions);
@@ -105,8 +133,8 @@ function nodeDetails(out, s, n, actions) {
         prompts(out, n.prompts);
     }
     for (const [label, own, other] of [
-        ['Incoming', 'to', 'from'],
-        ['Outgoing', 'from', 'to'],
+        [s.graph.callGraph ? 'Called by' : 'Incoming', 'to', 'from'],
+        [s.graph.callGraph ? 'Calls' : 'Outgoing', 'from', 'to'],
     ]) {
         const edges = s.diagram.edges.filter((e) => e[own] === n.id);
         if (!edges.length) continue;
@@ -136,7 +164,14 @@ function nodeDetails(out, s, n, actions) {
     if (n.outputs) out.append(data('Output schema', n.outputs));
     if (endpoint(n) && s.graph[n.kind + 's'])
         out.append(data(n.name + ' schema', s.graph[n.kind + 's'], true));
-    if (!n.reads?.length && !n.writes?.length && !n.inputs && !endpoint(n) && !visits.length)
+    if (
+        !s.graph.sourceOnly &&
+        !n.reads?.length &&
+        !n.writes?.length &&
+        !n.inputs &&
+        !endpoint(n) &&
+        !visits.length
+    )
         out.append(note('Run this target to inspect actual inputs and outputs.'));
 }
 function stateDetails(out, s, actions) {
@@ -370,7 +405,8 @@ export function inspect(s, actions, preserve = false) {
     for (const b of document.querySelectorAll('nav button'))
         b.setAttribute('aria-pressed', String(b.dataset.tab === s.tab));
     out.replaceChildren();
-    if (s.tab === 'trace') traceDetails(out, s, actions);
+    if (s.tab === 'architecture') projectDetails(out, s.project, actions);
+    else if (s.tab === 'trace') traceDetails(out, s, actions);
     else if (s.tab === 'rag') retrieval(out, s, actions);
     else if (s.tab === 'routes') routes(out, s, actions);
     else if (s.tab === 'resources') resources(out, s, actions);

@@ -77,6 +77,6 @@ Each row is available from **Create Offline Example**. Source files live in [exa
 
 ## Open an existing project
 
-Select **TraceOtter: Open Agent from Workspace** to pick an indexed target, including entries in [langgraph.json](https://docs.langchain.com/oss/python/langgraph/application-structure). Or open a Python file and run **TraceOtter: Show Agent Graph**. Use **Toggle Automatic Graph Preview** to open recognized files beside their graphs.
+Select **TraceOtter: Open Agent from Workspace** to pick an indexed target, including entries in [langgraph.json](https://docs.langchain.com/oss/python/langgraph/application-structure). Or open a Python file and run **TraceOtter: Show Agent Graph**. Automatic preview is on by default. Choose **Architecture** to [explore class-based agents, nested packages and hosted handlers](architecture.md).
 
 **Load** runs imports and factories. **Run** invokes the saved agent. Check [trust and data](privacy.md) before trying either on a real service. For incomplete graphs and interpreter errors see [troubleshooting](troubleshooting.md).

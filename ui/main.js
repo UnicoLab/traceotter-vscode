@@ -1,5 +1,6 @@
 import { get, key, endpoint, duration, el, button } from './common';
-import { enrich, sample } from './model.cjs';
+import { enrich, sample, neighborhood } from './model.cjs';
+import { focusProject } from './architecture';
 import { Canvas } from './canvas';
 import { inspect } from './inspector';
 import { references, diagnostics, decisions, recordBatch, handoffs, memberCalls } from './analysis.cjs';
@@ -29,6 +30,21 @@ let configured = '',
     pending = false;
 const canvas = new Canvas(select);
 const actions = {
+    rescan() {
+        s.project = { loading: true };
+        send('architecture');
+        update();
+    },
+    focusFile(id) {
+        if (!s.project?.files?.[id]) return;
+        s.project.query = '';
+        s.project.mode = 'related';
+        focusProject(s.project, id);
+        update();
+    },
+    openFile(id, target, graph) {
+        send('openFile', { id, target, graph });
+    },
     select,
     configure,
     tab,
@@ -101,7 +117,13 @@ function title() {
         ? [
               key(graph),
               s.summary?.kind || graph.kind,
-              graph.runtime ? 'Runtime' : graph.inferred ? 'Inferred' : 'Source',
+              graph.sourceFallback
+                  ? 'Source topology'
+                  : graph.runtime
+                    ? 'Runtime'
+                    : graph.inferred
+                      ? 'Inferred'
+                      : 'Source',
           ].join('  ·  ')
         : 'Source preview';
     get('subtitle').textContent = s.busy
@@ -129,6 +151,24 @@ function clear() {
 }
 function update(preserve = false) {
     title();
+    if (s.tab === 'architecture') {
+        get('team').hidden = true;
+        get('playback').hidden = get('visits').hidden = true;
+        if (s.project?.graph) {
+            if (canvas.graph !== s.project.graph) canvas.draw(s.project.graph);
+            canvas.highlight(String(s.project.focus), null, []);
+            get('subtitle').textContent = 'Architecture · ' + s.project.files[s.project.focus].path;
+            get('legend').hidden = true;
+            get('counts').textContent = s.project.graph.nodes.length + ' files in view';
+        }
+        if (!(preserve && get('details').contains(document.activeElement))) inspect(s, actions, preserve);
+        return;
+    }
+    if (s.diagram?.callGraph) {
+        if (canvas.graph?.focus !== s.selected || canvas.graph?.allNodes !== s.diagram.nodes)
+            canvas.draw(neighborhood(s.diagram, s.selected));
+        get('counts').textContent = canvas.cards.size + ' of ' + s.diagram.nodes.length + ' functions';
+    } else if (canvas.graph !== s.diagram) canvas.draw(s.diagram);
     const onTeam = !!s.summary && s.diagram === s.summary;
     const visible = s.replaying && s.call ? s.calls.slice(0, s.calls.indexOf(s.call) + 1) : s.calls;
     s.routes = decisions(s.graph, visible);
@@ -208,6 +248,10 @@ function replay() {
     next();
 }
 function tab(name) {
+    if (name === 'architecture' && !s.project) {
+        s.project = { loading: true };
+        send('architecture');
+    }
     if (name !== 'trace') stopReplay();
     if (name === 'rag') {
         const b = s.batches[s.batch] || s.batches.at(-1);
@@ -231,6 +275,7 @@ function chooseCall(call, replaying = false) {
     if (replaying) canvas.focus(id);
 }
 function select(id, reveal = false) {
+    if (s.tab === 'architecture' && s.project?.graph) return actions.focusFile(Number(id));
     s.selected = id;
     s.call = null;
     if (reveal) canvas.reveal(id);
@@ -245,7 +290,7 @@ function setDiagram(graph) {
             graph?.nodes.find((n) => n.prompts?.length)?.id ||
             graph?.nodes.find((n) => !endpoint(n))?.id ||
             graph?.nodes[0]?.id;
-    canvas.draw(graph);
+    canvas.draw(neighborhood(graph, s.selected));
     document.body.dataset.tab = s.tab;
 }
 function show(graph, reset) {
@@ -271,12 +316,14 @@ function show(graph, reset) {
     update(same);
 }
 function configure(action) {
+    if (action === 'architecture') return tab('architecture');
+    if (s.tab === 'architecture') tab('node');
     if (s.busy || get('configure').open) return;
     configured = action;
     const label = { load: 'Load runtime graph', run: 'Run agent', debug: 'Debug agent' }[action];
     get('action-title').textContent = label;
     get('confirm').textContent = label;
-    const target = key(s.graph) || s.preferred || '';
+    const target = s.graph?.sourceOnly ? '' : key(s.graph) || s.preferred || '';
     get('target').value = target;
     if (editing !== target || !editing) {
         get('input').value = sample(s.graph);
@@ -289,6 +336,10 @@ function configure(action) {
     get('profiling').hidden = get('overhead').hidden = action !== 'run';
     get('invalid').hidden = true;
     get('caution').textContent =
+        (s.graph?.sourceOnly
+            ? 'The host supplies the execution context. Choose a separate runnable or a zero-argument test factory here. '
+            : '') +
+        (s.graph?.host === 'Agents Hub' ? 'Uses the package SDK’s local model and service bindings. ' : '') +
         (s.graph?.requiresArgs
             ? 'This factory takes arguments. Choose a runnable or a zero-argument wrapper. '
             : '') +
@@ -311,12 +362,32 @@ function busy(action) {
 function handle(m) {
     switch (m.type) {
         case 'preview': {
+            if (s.tab !== 'architecture') s.project = null;
             notice();
             s.sources = m.graphs;
             s.resources = m.resources || [];
             s.limits = m.limits || {};
             get('file').textContent = m.file;
-            get('interpreter').textContent = 'Python · ' + m.python;
+            get('file').title = m.relative || m.file;
+            get('interpreter').textContent = m.python
+                ? 'Python · ' + m.python
+                : 'Check agentGraph.pythonPath';
+            get('empty-title').textContent = m.failed
+                ? 'Preview unavailable'
+                : m.error
+                  ? 'Check Python syntax'
+                  : m.framework
+                    ? m.framework + ' detected'
+                    : 'No graph found in source';
+            get('empty-hint').textContent = m.failed
+                ? 'Check the interpreter path, then retry.'
+                : m.error
+                  ? 'The graph will refresh when you fix the highlighted line.'
+                  : 'Open the file that builds the agent, or load a runnable by name for a dynamic graph.';
+            get('neighbor').hidden = !m.neighbor;
+            get('neighbor').textContent = m.neighbor ? 'Open ' + m.neighbor : '';
+            get('retry-preview').hidden = !m.failed;
+            get('load-target').hidden = !!m.failed;
             const scope = get('scope');
             scope.replaceChildren(...s.sources.map((g) => new Option(key(g), key(g))));
             scope.hidden = s.sources.length < 2;
@@ -344,6 +415,20 @@ function handle(m) {
             show(current, true);
             if (m.error) notice(m.error, true);
             if (m.action) configure(m.action);
+            break;
+        }
+        case 'architecture':
+            s.project = m.project;
+            if (s.project.files) focusProject(s.project, s.project.current);
+            if (s.tab === 'architecture') update();
+            break;
+        case 'focusTarget': {
+            const index = s.sources.findIndex((g) => g.symbol === m.symbol);
+            if (index >= 0 && key(s.sources[index]) !== key(s.graph) && !s.busy) {
+                get('scope').value = key(s.sources[index]);
+                show(s.sources[index], true);
+            }
+            tab('node');
             break;
         }
         case 'configure':
@@ -471,7 +556,10 @@ get('judgments').onsubmit = (e) => {
     }
 };
 get('stop').onclick = () => send('stop');
-get('refresh').onclick = () => send('refresh');
+get('refresh').onclick = get('retry-preview').onclick = () => send('refresh');
+get('pick-agent').onclick = () => send('pickAgent');
+get('neighbor').onclick = () => send('neighbor');
+get('load-target').onclick = () => configure('load');
 get('dismiss').onclick = () => notice();
 get('back').onclick = () => chooseCall(s.calls[s.call ? s.calls.indexOf(s.call) - 1 : s.calls.length - 1]);
 get('next').onclick = () => chooseCall(s.calls[s.call ? s.calls.indexOf(s.call) + 1 : 0]);
@@ -482,7 +570,10 @@ get('request').onsubmit = (e) => {
     e.preventDefault();
     try {
         const target = get('target').value.trim();
-        if (!/^[_\p{ID_Start}][_\p{ID_Continue}]*(\(\))?$/u.test(target))
+        if (
+            !s.sources.some((g) => !g.sourceOnly && g.target === target) &&
+            !/^[_\p{ID_Start}][_\p{ID_Continue}]*(\(\))?$/u.test(target)
+        )
             throw Error('Use a variable name or a factory such as build().');
         const input = configured === 'load' ? null : JSON.parse(get('input').value);
         const config = JSON.parse(get('config').value);

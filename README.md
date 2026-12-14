@@ -29,6 +29,17 @@ The eight examples use local fixtures and scripted responses. You don’t need a
 
 > **Before running your code** · Source preview reads the editor buffer without importing your project. **Load** executes imports and factories. **Run**, **Debug** and **Resume** can call real services, incur costs or change data. Use a test environment and [review what gets captured](docs/privacy.md).
 
+## 🗺️ Find an agent in a monorepo
+
+Open a Python agent in a trusted folder. **Automatic preview is on by default.** Choose **Architecture** to search packages and trace imports, or right-click a folder in Explorer and choose **TraceOtter: Open Agent from Workspace**.
+
+| **Architecture** · Navigate packages | **Python calls** · Follow a hosted agent |
+| --- | --- |
+| [![Clickable package and pipeline dependencies](docs/architecture.png)](docs/architecture.png) | [![A hosted agent with a conditional call and an awaited function](docs/calls.png)](docs/calls.png) |
+| Follow a pipeline to its agent, contracts and helper modules. | Select a function, add a breakpoint and start your usual host debugger. |
+
+TraceOtter recognizes class builders, typed graph methods, Agentomatic and Agents Hub packages. Hosted handlers such as `execute(ctx)` get an inferred call graph. [See how detection, execution and breakpoints work →](docs/architecture.md)
+
 ## 🧭 Pick an investigation
 
 | If you’re asking… | Start here |

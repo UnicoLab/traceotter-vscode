@@ -12,6 +12,7 @@ nav = [
   { "Overview" = "index.md" },
   { "Quickstart" = "start.md" },
   { "Debugging" = [
+    { "Explore a repository" = "architecture.md" },
     { "Trace a graph" = "graph.md" },
     { "Evaluate retrieval" = "rag.md" },
     { "Follow agent handoffs" = "teams.md" },

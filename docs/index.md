@@ -51,7 +51,7 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 
 ## Bring your own graph
 
-Open a Python file in a trusted workspace and run **TraceOtter: Show Agent Graph**. Source preview follows your edits without importing the project. Read [what runs in each mode](privacy.md) before loading a live agent.
+Open a Python file in a trusted workspace. TraceOtter previews recognized agents as you edit. [Explore a repository](architecture.md) to follow imports, package entry points and hosted Python calls. Read [what runs in each mode](privacy.md) before loading a live agent.
 
 [Commands and settings](settings.md) · [Troubleshooting](troubleshooting.md) · [Build from source](development.md)
 

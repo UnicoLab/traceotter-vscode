@@ -7,6 +7,7 @@ Open the Command Palette with **Ctrl+Shift+P** or **⇧⌘P** and type **TraceOt
 | Command after “TraceOtter” | ID | Use |
 | --- | --- | --- |
 | Show Agent Graph | `agentGraph.open` | Preview the selected Python file. |
+| Explore Agent Architecture | `agentGraph.architecture` | Search packages and navigate local dependencies. |
 | Open Agent from Workspace | `agentGraph.pick` | Find indexed targets, prioritizing `langgraph.json`. |
 | Create Offline Example | `agentGraph.example` | Save a runnable starter in your project. |
 | Load Runtime Graph | `agentGraph.load` | Import a saved module and inspect its graph. |
@@ -21,7 +22,7 @@ Open **Settings** and search for `@ext:UnicoLab.agent-graph-studio`. Each settin
 | Setting | Default | Details |
 | --- | --- | --- |
 | `agentGraph.pythonPath` | Empty | Executable path. Supports `${workspaceFolder}`. |
-| `agentGraph.autoShowGraph` | `false` | Automatically preview recognized Python agents. |
+| `agentGraph.autoShowGraph` | `true` | Automatically preview recognized Python agents. |
 | `agentGraph.timeoutSeconds` | `180` | Between 1 and 3,600 seconds. Applies to Load and Run, including interrupt waits. |
 | `agentGraph.slowCallMs` | `2000` | Alert above this many milliseconds. Zero disables the alert. |
 | `agentGraph.heapGrowthMiB` | `16` | Alert above this many MiB of traced heap growth. Zero disables the alert. |
@@ -38,7 +39,7 @@ A macOS or Linux workspace might use these values in `.vscode/settings.json`.
 }
 ```
 
-For Windows, use `${workspaceFolder}/.venv/Scripts/python.exe`. With no override, TraceOtter tries the selected Microsoft Python environment, the workspace `.venv` and finally `python3` on PATH (`python` on Windows).
+For Windows, use `${workspaceFolder}/.venv/Scripts/python.exe`. With no override, TraceOtter checks for the nearest nested `.venv` between the active file and the workspace root, then tries the selected Microsoft Python environment, the workspace `.venv` and finally `python3` on PATH (`python` on Windows).
 
 ## View controls
 

@@ -7,6 +7,7 @@ TraceOtter runs local Python processes using your selected interpreter. Use trus
 | Action | Boundary |
 | --- | --- |
 | Preview | Runs the source reader with Python isolation and site startup disabled. Reads the open buffer and visible local imports without importing the project. |
+| Architecture | Indexes local Python source and recognized package and pipeline declarations on demand. Links to neighboring prompt assets and documentation use filenames. |
 | Load | Imports saved Python code, calls the selected factory if present and can compile a builder. Top-level statements can have side effects. |
 | Run and Debug | Execute a new invocation. Models, tools and checkpointers can send data, spend money or modify systems. |
 | Resume | Continues a waiting run. A LangGraph node can repeat earlier statements. |

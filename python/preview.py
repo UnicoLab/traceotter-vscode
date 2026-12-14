@@ -10,11 +10,14 @@ from pathlib import Path
 
 if __package__:
     from .resources import inspect_source, safe_strings
-    from . import teams
+    from . import call_graph, class_graphs, project_index, teams
 else:
     # -I -S excludes both the workspace and the bundled helpers from sys.path.
     sys.path.insert(0, str(Path(__file__).parent))
     from resources import inspect_source, safe_strings
+    import class_graphs
+    import call_graph
+    import project_index
     import teams
 
 START, END = "__start__", "__end__"
@@ -94,57 +97,79 @@ def definitions(body, path):
 
 
 def local_symbols(tree, file, root, buffers):
-    """Resolve direct local imports within this workspace, without loading packages."""
-    symbols, watched, aliases, modules = {}, [], {}, {}
-    for stmt in tree.body:
-        if not isinstance(stmt, ast.ImportFrom):
-            continue
-        for item in stmt.names:
-            aliases[item.asname or item.name] = item.name
-        if not stmt.module or stmt.module.startswith(
-            ("langchain", "langgraph", "typing")
+    """Follow explicit local imports and re-exports with a per-preview budget."""
+    symbols, aliases, modules = {}, {}, {}
+    packages = project_index.nearby_packages(file, root)
+    seen = set()
+
+    def find(origin, stmt, item, depth):
+        if depth > 4 or (origin, stmt, item.name) in seen:
+            return None
+        seen.add((origin, stmt, item.name))
+        module = stmt.module or ""
+        if not stmt.level and module.startswith(
+            ("langchain", "langgraph", "typing", "agentomatic", "agents_hub")
         ):
-            continue
-        if stmt.level > len(file.parents) or len(watched) >= 24:
-            continue
-        bases = (
-            [file.parents[stmt.level - 1]]
-            if stmt.level
-            else [file.parent, root, root / "src"]
+            return None
+        path = project_index.resolve(
+            origin, root, module, stmt.level, packages, Path.is_file
         )
-        for base in bases:
-            path = base.joinpath(*stmt.module.split(".")).with_suffix(".py").absolute()
-            if not path.resolve().is_relative_to(root.resolve()):
-                continue
+        if path is None or path == file:
+            return None
+        if path not in modules:
+            if len(modules) >= 24 or not project_index.within(path, root):
+                return None
+            text = buffers.get(str(path))
+            if text is None:
+                text = project_index.read(path, root)
+            if text is None:
+                return None
             try:
-                if path.stat().st_size > 600_000 or not path.is_file():
-                    continue
-                watched.append(str(path))
-                text = buffers.get(str(path))
-                related = ast.parse(
-                    text if text is not None else path.read_text("utf-8-sig")
-                )
-            except (OSError, UnicodeError, SyntaxError):
-                continue
-            modules[path] = related
-            other = definitions(related.body, path)
+                modules[path] = project_index.parse_source(text)
+            except (UnicodeError, SyntaxError, ValueError, RecursionError):
+                return None
+        related = modules[path]
+        local = definitions(related.body, path)
+        if item.name in local:
+            return local[item.name]
+        for reexport in related.body:
+            if isinstance(reexport, ast.ImportFrom):
+                for sub in reexport.names:
+                    if (sub.asname or sub.name) == item.name:
+                        return find(path, reexport, sub, depth + 1)
+        return None
+
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom):
             for item in stmt.names:
-                if item.name in other:
-                    symbols[item.asname or item.name] = other[item.name]
-            break
-    return symbols, watched, aliases, modules
+                key = item.asname or item.name
+                aliases[key] = item.name
+                definition = find(file, stmt, item, 0)
+                if definition:
+                    symbols[key] = definition
+    return symbols, [str(p) for p in modules], aliases, modules
 
 
 class Scope:
-    def __init__(self, tree, path, imports, aliases, factory=None):
+    def __init__(self, tree, path, imports, aliases, factory=None, owner=None):
+        self.owner = owner
+        self.state_type = None
+        self.class_values = dict(assignments(owner.body)) if owner else {}
         self.body = (factory or tree).body
+        self.frameworks = {
+            (stmt.module or "").split(".")[0]
+            for stmt in tree.body
+            if isinstance(stmt, ast.ImportFrom)
+        }
         self.factory, self.path, self.aliases = factory, path, aliases
         self.symbols = {
             **imports,
             **definitions(tree.body, path),
+            **(definitions(owner.body, path) if owner else {}),
             **definitions(self.body, path),
         }
         self.env = dict(assignments(tree.body))
+        self.env.update(self.class_values)
         self.env.update(assignments(self.body))
         self.langchain = any(
             isinstance(n, ast.ImportFrom) and (n.module or "").startswith("langchain")
@@ -269,7 +294,7 @@ class Scope:
         )
         if fn or isinstance(definition, ast.Lambda):
             args = definition.args.posonlyargs + definition.args.args
-            state = args[0].arg if args else None
+            state = next((a.arg for a in args if a.arg not in ("self", "cls")), None)
             if fn:
                 row["description"] = (ast.get_docstring(definition) or "")[:1600]
                 row["signature"] = definition.name + "(" + code(definition.args) + ")"
@@ -286,7 +311,7 @@ class Scope:
                     and short(item.value) == state
                     and item.attr not in ("get", "items", "keys", "values", "update")
                 ):
-                    reads.add(item.attr)
+                    (reads if isinstance(item.ctx, ast.Load) else writes).add(item.attr)
                 if (
                     isinstance(item, ast.Call)
                     and isinstance(item.func, ast.Attribute)
@@ -397,30 +422,45 @@ class Scope:
         for label, target in dict.fromkeys(destinations):
             self.edge(graph, source, target, call, label, via)
 
+    def set_schema(self, graph, schema):
+        graph["schema"] = code(schema)
+        cls = self.symbols.get(short(schema), (None,))[0]
+        if self.name(schema) == "MessagesState" or (
+            isinstance(cls, ast.ClassDef)
+            and any(self.name(b) == "MessagesState" for b in cls.bases)
+        ):
+            graph["fields"].append(dict(name="messages", type="list[AnyMessage]"))
+        graph["fields"].extend(
+            dict(name=key, type=annotation)
+            for key, (annotation, _) in class_graphs.fields(self, schema).items()
+        )
+
     def builder(self, expr, symbol):
         if not isinstance(expr, ast.Call):
             return self.builders.get(code(expr))
         name = self.name(expr.func)
         if name in teams.FACTORIES:
             return teams.team(self, expr, symbol, teams.FACTORIES[name])
-        if name in BUILDERS:
-            graph = self.new(symbol, expr, "LangGraph")
-            schema = arg(expr, 0, "state_schema")
-            graph["schema"] = code(schema)
-            cls = self.symbols.get(short(schema), (None,))[0]
-            if (
-                self.name(schema) == "MessagesState"
-                or isinstance(cls, ast.ClassDef)
-                and any(self.name(b) == "MessagesState" for b in cls.bases)
-            ):
-                graph["fields"].append(dict(name="messages", type="list[AnyMessage]"))
-            if isinstance(cls, ast.ClassDef):
-                graph["fields"].extend(
-                    dict(name=short(s.target), type=code(s.annotation))
-                    for s in cls.body
-                    if isinstance(s, ast.AnnAssign)
-                )
+        if (
+            name in BUILDERS
+            or name == "GraphBuilder"
+            or (name == "new_graph" and self.owner)
+        ):
+            graph = self.new(
+                symbol, expr, "LangGraph" if name in BUILDERS else "Agent graph"
+            )
+            self.set_schema(graph, arg(expr, 0, "state_schema") or self.state_type)
             return graph
+        if self.owner or "agentomatic" in self.frameworks:
+            name = {
+                "node": "add_node",
+                "edge": "add_edge",
+                "entrypoint": "set_entry_point",
+                "finish": "set_finish_point",
+                "build": "compile",
+                "add_conditional_edge": "add_conditional_edges",
+                "conditional_edge": "add_conditional_edges",
+            }.get(name, name)
         if name not in METHODS or not isinstance(expr.func, ast.Attribute):
             return None
         graph = self.builder(expr.func.value, symbol)
@@ -598,6 +638,23 @@ class Scope:
             if expr is None:
                 continue
             graph = self.builder(expr, symbol)
+            if (
+                not graph
+                and isinstance(stmt, ast.Return)
+                and isinstance(expr, ast.Call)
+                and self.builders
+            ):
+                # A streaming or tracing wrapper may own the compiled graph.
+                wrapped = [
+                    self.builders.get(code(value.func.value))
+                    for value in [*expr.args, *(k.value for k in expr.keywords)]
+                    if isinstance(value, ast.Call)
+                    and isinstance(value.func, ast.Attribute)
+                    and value.func.attr in ("compile", "build")
+                ]
+                matches = [item for item in wrapped if item]
+                if len(matches) == 1:
+                    graph = matches[0]
             if graph:
                 if symbol:
                     self.builders[symbol] = graph
@@ -648,6 +705,15 @@ class Scope:
                 else:
                     returned.append(self.graphs[-1])
         if self.factory:
+            if (
+                self.owner
+                and not returned
+                and len(self.graphs) == 1
+                and self.graphs[0]["nodes"]
+            ):
+                # Attribute assignment in __init__ or a builder with an opaque return wrapper.
+                returned = self.graphs
+                returned[0]["inferred"] = True
             self.graphs = returned[:1]
         for graph in self.graphs:
             ids = {n["id"] for n in graph["nodes"]}
@@ -681,7 +747,7 @@ def preview(request):
     file = Path(request["path"]).absolute()
     root = Path(request.get("root", file.parent)).absolute()
     try:
-        tree = ast.parse(request["source"].lstrip("\ufeff"))
+        tree = project_index.parse_source(request["source"].lstrip("\ufeff"))
     except SyntaxError as e:
         return {
             "graphs": [],
@@ -691,10 +757,28 @@ def preview(request):
     imports, watched, aliases, modules = local_symbols(
         tree, file, root, request.get("buffers", {})
     )
-    graphs = Scope(tree, file, imports, aliases).parse()
+    scope = Scope(tree, file, imports, aliases)
+    graphs = scope.parse()
+
+    def make_scope(owner, method):
+        return Scope(tree, file, imports, aliases, method, owner)
+
     for fn in tree.body:
-        if isinstance(fn, FUNCTIONS):
+        if isinstance(fn, ast.ClassDef):
+            graphs.extend(class_graphs.inspect_class(fn, make_scope))
+        elif isinstance(fn, FUNCTIONS):
             graphs.extend(Scope(tree, file, imports, aliases, fn).parse())
+    graphs.extend(
+        call_graph.discover(
+            tree,
+            scope,
+            root,
+            request.get("buffers", {}),
+            modules,
+            {g["symbol"] for g in graphs},
+        )
+    )
+    watched = [str(path) for path in modules]
     graphs.sort(key=lambda g: 0 if "team" in g else 1)
     inventory = inspect_source(tree, file, graphs)
     for path, related in modules.items():

@@ -2,6 +2,8 @@
 
 Start with **TraceOtter: Show Agent Graph** in a Python editor or its Explorer context menu. A graph may contain cycles. A retry appears as another visit to the same node.
 
+For agents defined inside classes or built by a host, [explore the package and its call graph](architecture.md).
+
 ## Choose a target
 
 Select a symbol in the toolbar if a module has multiple graphs. In **Run**, you can enter a module variable such as `agent`, a runnable such as `chain`, or a zero-argument factory such as `build()`. Async factories work too. Wrap a constructor that needs parameters in a function in your project.

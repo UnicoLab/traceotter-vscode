@@ -113,6 +113,8 @@ export class Canvas {
     }
 
     orientation() {
+        if ((this.graph?.kind === 'Architecture' || this.graph?.callGraph) && this.graph.nodes.length >= 5)
+            return canvas.clientHeight > canvas.clientWidth * 0.6;
         return canvas.clientWidth > canvas.clientHeight * 1.55 && canvas.clientWidth > 580;
     }
     transform() {
@@ -223,7 +225,7 @@ export class Canvas {
             const { data: n, width: w, height: h, x, y } = box;
             const card = el('button', 'node ' + n.kind);
             card.dataset.id = n.id;
-            card.title = n.id.includes(':') ? n.id : n.name;
+            card.title = n.path || (n.id.includes(':') ? n.id : n.name);
             Object.assign(card.style, {
                 left: x - w / 2 + 'px',
                 top: y - h / 2 + 'px',
@@ -283,6 +285,9 @@ export class Canvas {
                 query &&
                 [
                     n.name,
+                    n.path || '',
+                    n.subtitle || '',
+                    ...(n.calls || []),
                     n.kind,
                     ...(n.reads || []),
                     ...(n.writes || []),
@@ -294,6 +299,13 @@ export class Canvas {
                     .includes(query);
             if (hit) this.matches.push(id);
             card.classList.toggle('no-match', !!query && !hit);
+        }
+        if (query && this.graph?.allNodes) {
+            this.matches = this.graph.allNodes
+                .filter((n) =>
+                    [n.name, n.kind, n.subtitle, ...(n.calls || [])].join(' ').toLowerCase().includes(query),
+                )
+                .map((n) => n.id);
         }
         get('matches').textContent = query ? this.matches.length : '';
     }
@@ -389,6 +401,7 @@ export class Canvas {
                       .join(' · ');
             const model = calls.find((c) => c.node === id && c.kind === 'model');
             const technical =
+                n.subtitle ||
                 n.role ||
                 (type === 'rerank'
                     ? 'Rerank'

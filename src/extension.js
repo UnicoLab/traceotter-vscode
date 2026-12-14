@@ -1,19 +1,21 @@
 'use strict';
 const vscode = require('vscode');
 const path = require('node:path');
+const fs = require('node:fs');
 const { collect, interpreter, trusted } = require('./python');
 const { page } = require('./webview');
 const { invoke, validateRequest } = require('./runtime');
 const { debug } = require('./debug');
-const { entries } = require('./discovery');
+const { architecture, destination, exclude } = require('./architecture');
+const { entries, detect, rankFile } = require('./discovery');
 const { window, workspace, commands } = vscode;
 
 const isSource = (doc) => doc?.uri.scheme === 'file' && doc.languageId === 'python';
-const candidate = (source) =>
-    /\b(?:StateGraph|MessageGraph|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|entrypoint)\s*\(|(?:from|import)\s+lang(?:graph|chain\w*)\b[\s\S]*\|/.test(
-        source,
-    );
-const label = (g) => g.symbol + (g.factory ? '()' : '');
+const displayFile = (file) =>
+    path.basename(file) === 'agent.py'
+        ? path.basename(path.dirname(file)) + '/agent.py'
+        : path.basename(file);
+const label = (g) => g.target || g.symbol + (g.factory ? '()' : '');
 const folderOf = (uri) => workspace.getWorkspaceFolder(uri);
 const cwdOf = (uri) => folderOf(uri)?.uri.fsPath || path.dirname(uri.fsPath);
 const config = (uri) => workspace.getConfiguration('agentGraph', uri);
@@ -22,6 +24,7 @@ const report = (e) => window.showErrorMessage('TraceOtter · ' + e.message);
 class Studio {
     constructor(ctx, doc, closed, automatic, action, preferred) {
         this.ctx = ctx;
+        this.automatic = automatic;
         this.uri = doc.uri;
         this.action = action;
         this.preferred = preferred;
@@ -31,7 +34,7 @@ class Studio {
         this.origin = window.activeTextEditor?.viewColumn || vscode.ViewColumn.One;
         this.panel = window.createWebviewPanel(
             'agentGraph.studio',
-            path.basename(this.uri.fsPath) + ' · Graph',
+            displayFile(this.uri.fsPath) + ' · Graph',
             { viewColumn: vscode.ViewColumn.Beside, preserveFocus: automatic },
             {
                 enableScripts: true,
@@ -43,6 +46,7 @@ class Studio {
             this.closed = true;
             this.read?.abort();
             this.job?.abort();
+            this.scan?.abort();
             clearTimeout(this.timer);
             this.diagnostics.dispose();
             closed();
@@ -58,6 +62,7 @@ class Studio {
     }
 
     show(action, preferred) {
+        this.automatic = false;
         this.panel.reveal(this.panel.viewColumn);
         if (preferred) {
             this.preferred = preferred;
@@ -110,9 +115,10 @@ class Studio {
                 )
                     buffers[file.uri.fsPath] = file.getText();
             }
+            const source = doc.getText();
             const result = await collect(python, ['-I', '-S', this.ctx.asAbsolutePath('python/preview.py')], {
                 cwd,
-                input: JSON.stringify({ path: this.uri.fsPath, root: cwd, source: doc.getText(), buffers }),
+                input: JSON.stringify({ path: this.uri.fsPath, root: cwd, source, buffers }),
                 signal: abort.signal,
             });
             if (gen !== this.generation || this.closed) return;
@@ -120,6 +126,16 @@ class Studio {
             this.runtime = undefined;
             this.stale = false;
             this.watched = new Set([this.uri.fsPath, ...(result.watched || [])]);
+            this.neighbor = undefined;
+            if (!result.graphs.length && !result.error) {
+                for (const name of ['agent.py', 'graph.py', 'workflow.py', 'chain.py']) {
+                    const file = path.join(path.dirname(this.uri.fsPath), name);
+                    if (file !== this.uri.fsPath && fs.existsSync(file)) {
+                        this.neighbor = vscode.Uri.file(file);
+                        break;
+                    }
+                }
+            }
             const issues = result.graphs.flatMap((g) => g.issues);
             if (result.error) issues.push({ message: result.error, line: result.line, level: 'error' });
             this.diagnostics.set(
@@ -141,7 +157,10 @@ class Studio {
             );
             this.send({
                 type: 'preview',
-                file: path.basename(this.uri.fsPath),
+                file: displayFile(this.uri.fsPath),
+                relative: workspace.asRelativePath(this.uri),
+                framework: detect(source)?.framework,
+                neighbor: this.neighbor && displayFile(this.neighbor.fsPath),
                 python,
                 ...result,
                 action: this.action,
@@ -156,14 +175,60 @@ class Studio {
         } catch (e) {
             if (!abort.signal.aborted && gen === this.generation)
                 this.send({
-                    type: 'error',
-                    message: 'Unable to read Python source. Check agentGraph.pythonPath. ' + e.message,
+                    type: 'preview',
+                    file: displayFile(this.uri.fsPath),
+                    relative: workspace.asRelativePath(this.uri),
+                    graphs: [],
+                    failed: true,
+                    error: 'Unable to read Python source. Check agentGraph.pythonPath. ' + e.message,
                 });
         }
     }
 
     async receive(m) {
         switch (m.type) {
+            case 'architecture': {
+                this.scan?.abort();
+                const scan = (this.scan = new AbortController());
+                try {
+                    const index = await architecture(this.ctx, this.uri, scan.signal);
+                    if (scan.signal.aborted) return;
+                    this.index = index;
+                    this.send({ type: 'architecture', project: index.data });
+                } catch (e) {
+                    if (!scan.signal.aborted)
+                        this.send({
+                            type: 'architecture',
+                            project: { error: 'Unable to index this folder. ' + e.message },
+                        });
+                }
+                return;
+            }
+            case 'openFile': {
+                const file = await destination(this.index, m.id, m.target);
+                if (!file) return;
+                this.automatic = false;
+                const point = new vscode.Position(file.line, 0);
+                await window.showTextDocument(file.uri, {
+                    viewColumn: this.origin,
+                    selection: new vscode.Range(point, point),
+                });
+                if (m.graph && file.symbol) {
+                    if (file.uri.toString() === this.uri.toString())
+                        this.send({ type: 'focusTarget', symbol: file.symbol });
+                    else await commands.executeCommand('agentGraph.open', file.uri, file.symbol);
+                }
+                return;
+            }
+            case 'neighbor':
+                if (this.neighbor) {
+                    const uri = this.neighbor;
+                    await window.showTextDocument(uri, this.origin);
+                    return commands.executeCommand('agentGraph.open', uri);
+                }
+                return;
+            case 'pickAgent':
+                return commands.executeCommand('agentGraph.pick');
             case 'ready':
             case 'refresh':
                 return this.refresh();
@@ -214,7 +279,22 @@ class Studio {
                     !relative.startsWith('..' + path.sep);
                 if (!this.watched.has(file) && !local) return;
                 const doc = await workspace.openTextDocument(vscode.Uri.file(file));
-                const start = doc.lineAt(Math.min(point.line, doc.lineCount - 1)).range.start;
+                const line = m.breakpoint && Number.isInteger(point.breakLine) ? point.breakLine : point.line;
+                const start = doc.lineAt(Math.min(line, doc.lineCount - 1)).range.start;
+                if (
+                    m.breakpoint &&
+                    graph?.callGraph &&
+                    !vscode.debug.breakpoints.some(
+                        (b) =>
+                            b.location?.uri.toString() === doc.uri.toString() &&
+                            b.location.range.start.line === start.line,
+                    )
+                ) {
+                    vscode.debug.addBreakpoints([
+                        new vscode.SourceBreakpoint(new vscode.Location(doc.uri, start)),
+                    ]);
+                }
+                this.automatic = false;
                 await window.showTextDocument(doc, {
                     viewColumn: this.origin,
                     selection: new vscode.Range(start, start),
@@ -230,7 +310,21 @@ class Studio {
     async execute(m) {
         trusted();
         if (this.job) return;
-        const request = validateRequest(m, this.uri.fsPath);
+        const source = this.result?.graphs.find((g) => label(g) === m.target);
+        // Only a discovered source declaration may select a method. Never evaluate text.
+        const request = validateRequest(
+            source?.member ? { ...m, target: source.symbol + '()' } : m,
+            this.uri.fsPath,
+        );
+        if (source?.member)
+            Object.assign(request, { member: source.member, static: source.static, target: source.target });
+        if (
+            source?.host === 'Agents Hub' &&
+            path.basename(this.uri.fsPath) === 'agent.py' &&
+            fs.existsSync(path.join(path.dirname(this.uri.fsPath), 'pyproject.toml'))
+        )
+            request.adapter = 'agents_hub';
+        this.automatic = false;
         request.envNames = [...new Set((this.result?.resources || []).flatMap((r) => r.env))];
         this.allocations = [];
         const blockUnsaved = () => {
@@ -301,36 +395,53 @@ function activate(ctx) {
         if (!uri || uri.scheme !== 'file' || !uri.fsPath.endsWith('.py')) return pick(action);
         const doc = await workspace.openTextDocument(uri);
         const key = uri.toString();
-        if (automatic && (dismissed.has(key) || panels.has(key) || window.activeTextEditor?.document !== doc))
+        if (
+            automatic &&
+            (dismissed.has(key) ||
+                window.activeTextEditor?.document !== doc ||
+                !config(uri).get('autoShowGraph', true))
+        )
             return;
-        if (panels.has(key)) return panels.get(key).show(action, preferred);
+        const existing = panels.get(key);
+        if (existing) {
+            if (!automatic) return existing.show(action, preferred);
+            if (!existing.panel.visible) existing.panel.reveal(existing.panel.viewColumn, true);
+            return;
+        }
+        // Keep only one transient preview. A manually opened panel or a run is pinned.
+        const previous = automatic ? [...panels.values()].find((panel) => panel.automatic) : undefined;
         dismissed.delete(key);
         const studio = new Studio(
             ctx,
             doc,
             () => {
                 panels.delete(key);
-                dismissed.add(key);
+                if (!studio.replaced) dismissed.add(key);
             },
             automatic,
             action,
             preferred,
         );
         panels.set(key, studio);
+        if (previous) {
+            previous.replaced = true;
+            previous.panel.dispose();
+        }
     }
-    async function pick(action) {
+    async function pick(action, directory) {
         trusted();
         if (!workspace.workspaceFolders?.length) {
             const choice = await window.showOpenDialog({ canSelectMany: false, filters: { Python: ['py'] } });
             if (choice?.[0]) return open(choice[0], action);
             return;
         }
-        const exclude = '**/{.*,*venv*,env,node_modules,site-packages,build,dist,__pycache__}/**';
-        const [uris, configs] = await Promise.all([
-            workspace.findFiles('**/*.py', exclude, 3000),
-            workspace.findFiles('**/langgraph.json', exclude, 40),
+        const pattern = (glob) => (directory ? new vscode.RelativePattern(directory, glob) : glob);
+        const [priority, uris, configs] = await Promise.all([
+            workspace.findFiles(pattern('**/{agent,graph,workflow,chain,builder}.py'), exclude, 1500),
+            workspace.findFiles(pattern('**/*.py'), exclude, 3000),
+            workspace.findFiles(pattern('**/langgraph.json'), exclude, 40),
         ]);
-        const files = new Map(uris.map((uri) => [uri.fsPath, uri]));
+        const files = new Map([...priority, ...uris].map((uri) => [uri.fsPath, uri]));
         const configured = await Promise.all(
             configs.map(async (config) => {
                 try {
@@ -349,11 +460,13 @@ function activate(ctx) {
         );
         const items = [
             ...configured.flat(),
-            ...uris.map((uri) => ({
-                label: path.basename(uri.fsPath),
-                description: workspace.asRelativePath(uri),
-                uri,
-            })),
+            ...[...files.values()]
+                .sort((a, b) => rankFile(a) - rankFile(b) || a.fsPath.localeCompare(b.fsPath))
+                .map((uri) => ({
+                    label: (rankFile(uri) === 0 ? '$(type-hierarchy) ' : '') + displayFile(uri.fsPath),
+                    description: workspace.asRelativePath(uri),
+                    uri,
+                })),
         ];
         const choice = await window.showQuickPick(items, {
             matchOnDescription: true,
@@ -361,8 +474,11 @@ function activate(ctx) {
         });
         if (choice) return open(choice.uri, action, false, choice.symbol);
     }
-    command('open', (uri) => open(uri));
-    command('pick', () => pick());
+    command('open', (uri, symbol) =>
+        open(uri, undefined, false, typeof symbol === 'string' ? symbol : undefined),
+    );
+    command('architecture', (uri) => open(uri, 'architecture'));
+    command('pick', (directory) => pick(undefined, directory));
     command('toggleLive', async () => {
         trusted();
         const uri =
@@ -370,7 +486,7 @@ function activate(ctx) {
             [...panels.values()].find((s) => s.panel.active)?.uri ||
             workspace.workspaceFolders?.[0]?.uri;
         const cfg = config(uri);
-        const enable = !cfg.get('autoShowGraph', false);
+        const enable = !cfg.get('autoShowGraph', true);
         await cfg.update(
             'autoShowGraph',
             enable,
@@ -447,9 +563,9 @@ function activate(ctx) {
     });
     function active(editor) {
         const doc = editor?.document;
-        const detected = isSource(doc) && candidate(doc.getText());
+        const detected = isSource(doc) && detect(doc.getText());
         void commands.executeCommand('setContext', 'agentGraph.detected', !!detected);
-        if (detected && config(doc.uri).get('autoShowGraph', false))
+        if (detected && workspace.isTrusted && config(doc.uri).get('autoShowGraph', true))
             open(doc.uri, undefined, true).catch(report);
     }
     listen(window.onDidChangeActiveTextEditor(active));
@@ -480,15 +596,9 @@ function activate(ctx) {
             {
                 provideCodeLenses(doc) {
                     const source = doc.getText();
-                    if (!candidate(source)) return [];
-                    const pos = doc.positionAt(
-                        Math.max(
-                            0,
-                            source.search(
-                                /^(?!\s*(from|import)\b).*\b(StateGraph|MessageGraph|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|entrypoint)\s*\(|^.*\s\|\s/m,
-                            ),
-                        ),
-                    );
+                    const match = detect(source);
+                    if (!match) return [];
+                    const pos = doc.positionAt(match.offset);
                     return [
                         new vscode.CodeLens(new vscode.Range(pos, pos), {
                             title: '$(type-hierarchy)  Show agent graph',

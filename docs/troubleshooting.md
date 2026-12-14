@@ -4,10 +4,15 @@ Start by running **Create Offline Example → Support workflow** in the same int
 
 ## The preview is empty or incomplete
 
+- Automatic preview is on by default. If you previously turned it off, check `agentGraph.autoShowGraph`. Use **TraceOtter: Show Agent Graph** to reopen a dismissed preview.
 - Open a saved Python file in a trusted folder using desktop VS Code. Check **Problems** for syntax errors, duplicate node names and unresolved edges.
 - Confirm the executable in [settings](settings.md). A virtual environment selected in your terminal may differ from the one selected in VS Code.
-- For dynamic imports, custom builders, decorators or middleware, save all watched files and choose **Load**. Enter a module variable or zero-argument factory directly. Arbitrary expressions and dotted calls are unsupported.
+- For dynamic imports, custom builders, decorators or middleware, save all watched files and choose **Load**. Enter a module variable or zero-argument factory directly. Select a discovered class method directly from the toolbar. Free-form Python expressions are unsupported.
 - If the project is packaged, open the repository root and install its dependencies into the selected environment.
+
+## My agent expects an execution context
+
+A [hosted call graph](architecture.md#follow-an-agent-that-needs-a-host) can be explored without running the application. Choose **Add breakpoint** on a function and launch your host with the Microsoft Python debugger. Enter a separate runnable for **Run**. For a package with relative imports, open the repository root or the folder that contains its `src/` directory.
 
 ## A module or SQLite feature is missing
 
