@@ -65,6 +65,17 @@ class RoutingAgent:
     const frame = await openAuto(path.join(dir, 'agent.py'), 'routing/agent.py');
     assert.match(await frame.locator('#details').innerText(), /normalize\(self, state: State\)/);
     assert.equal(await frame.locator('.edge').count(), 2);
+    await frame.getByRole('button', { name: 'Add breakpoint', exact: true }).click();
+    const added = await until(
+        () =>
+            vscode.debug.breakpoints.find(
+                (b) =>
+                    b.location?.uri.fsPath === path.join(dir, 'agent.py') &&
+                    b.location.range.start.line === 4,
+            ),
+        'class node breakpoint on first statement',
+    );
+    vscode.debug.removeBreakpoints([added]);
     await frame.locator('[data-tab=prompts]').click();
     assert.match(await frame.locator('#details').innerText(), /Route .* to the right team/);
     await frame.locator('.template-link').first().click();

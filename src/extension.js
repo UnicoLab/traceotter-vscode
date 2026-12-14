@@ -288,7 +288,7 @@ class Studio {
                 const start = doc.lineAt(Math.min(line, doc.lineCount - 1)).range.start;
                 if (
                     m.breakpoint &&
-                    graph?.callGraph &&
+                    (graph?.callGraph || Number.isInteger(point.breakLine)) &&
                     !vscode.debug.breakpoints.some(
                         (b) =>
                             b.location?.uri.toString() === doc.uri.toString() &&

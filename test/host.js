@@ -402,14 +402,19 @@ async function run() {
                     .text.includes('def '),
             'method source',
         );
-        await frame.locator('.allocation').first().click();
+        const allocation = frame.locator('.allocation').first();
+        const allocatedAt = Number((await allocation.locator('code').innerText()).split(':').at(-1));
+        await allocation.click();
         await until(
-            () => vscode.window.activeTextEditor?.document.fileName.endsWith('research.py'),
-            'allocation source',
+            () =>
+                vscode.window.activeTextEditor?.document.fileName.endsWith('research.py') &&
+                vscode.window.activeTextEditor.selection.start.line + 1 === allocatedAt,
+            'allocation source line',
         );
         await click('#run');
-        await click('#input-json');
-        await frame.locator('#input').fill('{"question":"unicorns"}');
+        const question = frame.locator('#input-fields').getByLabel('$.question', { exact: true });
+        assert.match(await question.inputValue(), /defective item/);
+        await question.fill('unicorns');
         await click('#confirm');
         await until(
             async () =>
