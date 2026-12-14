@@ -1,0 +1,181 @@
+name: Test and release TraceOtter
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep main releases in order, even during a burst of pushes.
+concurrency:
+  group: traceotter-${{ github.ref == 'refs/heads/main' && 'release' || github.run_id }}
+  queue: max
+
+jobs:
+  frameworks:
+    name: Python agents / ${{ matrix.lane }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [latest, teams, legacy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: python3 test/compatibility.py --lane ${{ matrix.lane }}
+
+  package:
+    name: Test, package and run VS Code
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv venv --python 3.12
+      - run: uv pip install -r requirements-dev.txt
+      - run: npm ci
+      - run: npm test
+      - name: Set the build version without committing to main
+        id: version
+        run: |
+          version=$(node scripts/build-version.js)
+          npm version "$version" --no-git-tag-version --ignore-scripts
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm run package
+      - run: npm run verify:vsix
+      - name: Install the VSIX in a clean VS Code profile and run the offline agents
+        env:
+          AGENT_GRAPH_TEST_TEAMS: '1'
+        run: xvfb-run -a -s '-screen 0 2048x1200x24' npm run test:host
+      - name: Checksum the tested package
+        working-directory: dist
+        run: sha256sum traceotter.vsix > SHA256SUMS
+      - id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: traceotter-${{ steps.version.outputs.version }}-${{ github.run_attempt }}
+          path: |
+            dist/traceotter.vsix
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  docs:
+    name: Build and verify documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: npm run docs:build
+      - id: site
+        run: echo "artifact=pages-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          name: ${{ steps.site.outputs.artifact }}
+    outputs:
+      artifact: ${{ steps.site.outputs.artifact }}
+
+  release:
+    name: Publish the tested VSIX on GitHub
+    if: github.repository == 'UnicoLab/traceotter-vscode' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [frameworks, package, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Publish versioned release and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: bash .github/scripts/release.sh
+
+  pages:
+    name: Deploy GitHub Pages
+    needs: [docs, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.docs.outputs.artifact }}
+
+  marketplace:
+    name: Publish on Visual Studio Marketplace
+    needs: [package, release]
+    if: vars.MARKETPLACE_AUTH == 'oidc' || vars.MARKETPLACE_AUTH == 'pat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Fetch and verify the exact public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release download "v$VERSION" --pattern traceotter.vsix --pattern SHA256SUMS --dir dist
+          (cd dist && sha256sum --check SHA256SUMS)
+          python3 scripts/verify_vsix.py "$VERSION"
+      - name: Publish with Trusted Publishing
+        if: vars.MARKETPLACE_AUTH == 'oidc'
+        run: node_modules/.bin/vsce publish --oidc --packagePath dist/traceotter.vsix --skip-duplicate
+      - name: Publish with a Marketplace token
+        if: vars.MARKETPLACE_AUTH == 'pat'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          test -n "$VSCE_PAT" || { echo "::error::Set the VSCE_PAT Actions secret."; exit 1; }
+          node_modules/.bin/vsce publish --packagePath dist/traceotter.vsix --skip-duplicate

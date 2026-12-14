@@ -148,12 +148,15 @@
     "build": "esbuild ui/main.js --bundle --platform=browser --target=chrome120 --outfile=media/app.js --minify",
     "vscode:prepublish": "npm run build",
     "prepackage": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\"",
-    "package": "vsce package --allow-missing-repository --no-rewrite-relative-links --no-dependencies --out dist/agent-graph-studio.vsix",
+    "package": "vsce package --githubBranch main --no-dependencies --out dist/agent-graph-studio.vsix",
     "postpackage": "node -e \"require('node:fs').copyFileSync('dist/agent-graph-studio.vsix','dist/traceotter.vsix')\"",
     "test": "node --test test/*.test.js && node test/python-tests.js",
     "test:compat": "python3 test/compatibility.py",
     "test:host": "node test/launch-host.js",
-    "format": "prettier --write src ui test/*.js media/studio.css media/studio.html"
+    "format": "prettier --write src ui test/*.js media/studio.css media/studio.html",
+    "docs:dev": "node scripts/docs.js serve",
+    "docs:build": "node scripts/docs.js build",
+    "verify:vsix": "python3 scripts/verify_vsix.py"
   },
   "devDependencies": {
     "@dagrejs/dagre": "3.1.5",
@@ -162,5 +165,17 @@
     "esbuild": "^0.27.0",
     "playwright-core": "^1.65.2",
     "prettier": "^3.10.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UnicoLab/traceotter-vscode.git"
+  },
+  "homepage": "https://unicolab.github.io/traceotter-vscode/",
+  "bugs": {
+    "url": "https://github.com/UnicoLab/traceotter-vscode/issues"
+  },
+  "galleryBanner": {
+    "color": "#0c292e",
+    "theme": "dark"
   }
 }

@@ -1,0 +1,44 @@
+# Troubleshooting
+
+Start by running **Create Offline Example → Support workflow** in the same interpreter. If it succeeds, compare your target, imports, input and callbacks with the [working example](start.md).
+
+## The preview is empty or incomplete
+
+- Open a saved Python file in a trusted folder using desktop VS Code. Check **Problems** for syntax errors, duplicate node names and unresolved edges.
+- Confirm the executable in [settings](settings.md). A virtual environment selected in your terminal may differ from the one selected in VS Code.
+- For dynamic imports, custom builders, decorators or middleware, save all watched files and choose **Load**. Enter a module variable or zero-argument factory directly. Arbitrary expressions and dotted calls are unsupported.
+- If the project is packaged, open the repository root and install its dependencies into the selected environment.
+
+## A module or SQLite feature is missing
+
+Run these checks in the environment shown by the extension.
+
+```sh
+python -c "import sys; print(sys.executable, sys.version)"
+python -m pip show langgraph langchain langchain-core
+python -c "import sqlite3; sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE t USING fts5(body)')"
+```
+
+If the last command reports `no such module: fts5`, use a Python build with SQLite FTS5 support or try the support workflow. Team examples have [additional requirements](teams.md).
+
+## The output appears but no calls do
+
+Callback visibility depends on the runnable. Check whether it accepts and forwards the runnable config to nested calls. Raw provider calls outside the framework can be invisible. For a custom integration, [emit an event](connections.md#custom-events) or [set a breakpoint](graph.md#stop-inside-python).
+
+If a route is **Unknown**, inspect the children of the call and the router’s return value. Parallel paths may lack enough evidence to identify a unique edge.
+
+## Retrieval scores are blank
+
+A provider may return an ordered list without scores. For local reference metrics, check the exact query string, stable IDs, cutoff and capture limits. [Review the scoring rules](rag.md#understand-missing-scores).
+
+## The run waits, times out or fails
+
+Check the warning button and **Resources** for the failure category. Confirm that environment variables are available to the worker. Use a test endpoint and check provider logs if necessary. A checkpointer typically needs a `configurable.thread_id`. For a waiting [interrupt](interrupts.md), supply the expected JSON before the timeout.
+
+## The debugger does not stop
+
+Install Microsoft Python Debugger in the workspace environment. Put a breakpoint on an executable line reached by the chosen input, save the file and use **Debug**. **Run** collects events without starting a debugger.
+
+## Report a reproducible issue
+
+[Open an issue](https://github.com/UnicoLab/traceotter-vscode/issues/new) with your OS, VS Code version, extension version, interpreter version and framework versions. Include a small key-free example, input, expected result and what appeared. Remove private document text, credentials, connection strings and personal paths.

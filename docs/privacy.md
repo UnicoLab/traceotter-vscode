@@ -1,0 +1,37 @@
+# Trust and data
+
+TraceOtter runs local Python processes using your selected interpreter. Use trusted, file-backed workspaces. Review the project and its Python environment before running any code.
+
+## What executes
+
+| Action | Boundary |
+| --- | --- |
+| Preview | Runs the source reader with Python isolation and site startup disabled. Reads the open buffer and visible local imports without importing the project. |
+| Load | Imports saved Python code, calls the selected factory if present and can compile a builder. Top-level statements can have side effects. |
+| Run and Debug | Execute a new invocation. Models, tools and checkpointers can send data, spend money or modify systems. |
+| Resume | Continues a waiting run. A LangGraph node can repeat earlier statements. |
+| Replay | Navigates captured visits locally. |
+| Stop | Terminates the local worker. External writes and provider requests may already have completed. |
+
+Use disposable credentials and test resources. The worker inherits the environment. TraceOtter does not parse `.env` files. Project code may load its own configuration.
+
+## What gets captured
+
+TraceOtter has no telemetry service. Workers set `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to false. Your application, SDKs and providers can still transmit or persist data. Debug inputs use a private temporary file removed on read and cleaned up on termination.
+
+The inspector can show prompts, state, retrieved text, tool arguments, errors, model output and source locations. Structured credentials and common token or URL patterns are masked on a best-effort basis. Review the actual text before sharing screenshots, debug output or issue reports.
+
+**Clear** in Trace drops recorded calls. Refreshing, editing source or starting another run replaces the latest trace. Reference judgments stay in the open panel and are never passed to the agent. Close the panel to discard form values and labels. External data stores and files you saved remain independent.
+
+## Capture limits
+
+| Item | Limit |
+| --- | --- |
+| Serialized request including input and config | 2 MiB |
+| Recorded calls | First 750 |
+| Worker protocol output | Worker stops above 24 MiB |
+| Documents | First 100 per batch |
+| Document previews | Up to 6,000 characters per item and 84,000 per batch |
+| Reference file | 1 MiB and up to 5,000 queries |
+
+Oversized values may be shortened. Reduce the input, requested result count or recursion limit when investigating a truncated trace. [Troubleshooting](troubleshooting.md) covers missing events and failed runs.

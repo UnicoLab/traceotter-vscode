@@ -1,0 +1,73 @@
+[project]
+site_name = "TraceOtter"
+site_url = "https://unicolab.github.io/traceotter-vscode/"
+site_description = "A visual debugger for Python agents in VS Code. Trace LangGraph routes, inspect LangChain prompts, score RAG results and follow agent handoffs."
+site_author = "UnicoLab"
+copyright = "TraceOtter · UnicoLab · Apache 2.0"
+repo_url = "https://github.com/UnicoLab/traceotter-vscode"
+repo_name = "UnicoLab/traceotter-vscode"
+edit_uri = "edit/main/docs/"
+extra_css = ["assets/traceotter.css"]
+nav = [
+  { "Overview" = "index.md" },
+  { "Quickstart" = "start.md" },
+  { "Debugging" = [
+    { "Trace a graph" = "graph.md" },
+    { "Evaluate retrieval" = "rag.md" },
+    { "Follow agent handoffs" = "teams.md" },
+    { "Pause and resume" = "interrupts.md" },
+    { "Inspect connections" = "connections.md" },
+    { "Profile performance" = "performance.md" },
+  ] },
+  { "Reference" = [
+    { "Commands and settings" = "settings.md" },
+    { "Trust and data" = "privacy.md" },
+    { "Troubleshooting" = "troubleshooting.md" },
+  ] },
+  { "Contribute" = [
+    { "Development" = "development.md" },
+    { "Release guide" = "releases.md" },
+  ] },
+]
+
+[project.theme]
+logo = "assets/otter.png"
+favicon = "assets/otter.png"
+language = "en"
+font = false
+features = [
+  "content.code.copy", "content.action.edit", "navigation.footer",
+  "navigation.tabs", "navigation.tabs.sticky", "navigation.top",
+  "navigation.tracking", "search.highlight"
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "teal"
+accent = "teal"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "teal"
+accent = "teal"
+toggle.icon = "lucide/moon"
+toggle.name = "Use system theme"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
