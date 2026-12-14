@@ -173,7 +173,7 @@
     "@dagrejs/dagre": "3.1.5",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "4.1.1",
-    "esbuild": "^0.27.0",
+    "esbuild": "0.28.2",
     "playwright-core": "^1.65.2",
     "prettier": "^3.10.3"
   },
@@ -188,5 +188,10 @@
   "galleryBanner": {
     "color": "#0c292e",
     "theme": "dark"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.13"
+    }
   }
 }
