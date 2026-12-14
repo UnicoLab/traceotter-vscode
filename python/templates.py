@@ -158,6 +158,19 @@ def discover(file, root, tree, modules, buffers, graphs):
         )
 
     candidates = [file.parent / name for name in SIDECARS]
+    # Some packages embed selected prompt text alongside unrelated service settings.
+    # Limit lookup to the nearest package, and allow only explicit prompt sections.
+    for folder in file.parents:
+        if not folder.is_relative_to(root):
+            break
+        if any(
+            (folder / name).is_file()
+            for name in ("pyproject.toml", "Dockerfile", "Containerfile")
+        ):
+            candidates.extend(
+                folder / name for name in ("settings.yaml", "settings.yml")
+            )
+            break
     folder = file.parent / "prompts"
     if within(folder, root) and folder.is_dir():
         try:
@@ -184,6 +197,31 @@ def discover(file, root, tree, modules, buffers, graphs):
         if text is None:
             text = read(path, root)
         if text is None or len(text) > 200000:
+            continue
+        if path.name in ("settings.yaml", "settings.yml"):
+            before = len(rows)
+            for keys, value, line in yaml_scalars(text):
+                if (
+                    keys == ["system_prompt"]
+                    or (
+                        "prompts" in keys[:-1]
+                        and re.search(
+                            r"(?:^|_)(?:system|user|assistant|template|prompt)(?:_|$)",
+                            keys[-1],
+                            re.I,
+                        )
+                    )
+                ) and not any(
+                    re.search(
+                        r"auth|token|key|proxy|oidc|secret|credential|headers|password|cookie",
+                        k,
+                        re.I,
+                    )
+                    for k in keys
+                ):
+                    add(path, keys, value, line)
+            if len(rows) > before:
+                watched.append(str(path))
             continue
         watched.append(str(path))
         if path.suffix == ".json":

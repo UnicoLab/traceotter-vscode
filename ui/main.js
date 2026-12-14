@@ -2,6 +2,7 @@ import { get, key, endpoint, duration, el, button } from './common';
 import { cases } from './editor';
 import { enrich, neighborhood } from './model.cjs';
 import { focusProject, viewProject } from './architecture';
+import { deployGraph, selectComponent } from './deployment';
 import { Canvas } from './canvas';
 import { inspect } from './inspector';
 import { references, diagnostics, decisions, recordBatch, handoffs, memberCalls } from './analysis.cjs';
@@ -36,6 +37,32 @@ const actions = {
         s.project = { loading: true };
         send('architecture');
         update();
+    },
+    deployment(id) {
+        const p = s.project;
+        if (!p?.files?.[id]) return;
+        p.mapFile = id;
+        p.mode = 'deployment';
+        p.map = null;
+        p.inspected = false;
+        send('deployment', { id });
+        update();
+    },
+    lane(lane) {
+        s.project.inspected = false;
+        deployGraph(s.project, lane);
+        update();
+    },
+    component(id) {
+        selectComponent(s.project, id);
+        update();
+        if (canvas.cards.has(id)) {
+            canvas.reveal(id);
+            canvas.focus(id);
+        }
+    },
+    evidence(index, edge) {
+        send('evidence', { index, edge });
     },
     viewProject(mode) {
         if (!s.project?.files) return;
@@ -185,7 +212,21 @@ function update(preserve = false) {
     if (s.tab === 'architecture') {
         get('team').hidden = true;
         get('playback').hidden = get('visits').hidden = true;
-        if (s.project?.graph) {
+        if (s.project?.mode === 'deployment') {
+            const p = s.project;
+            if (p.map?.items?.length) {
+                if (canvas.graph !== p.graph) canvas.draw(p.graph);
+                canvas.highlight(p.component, null, []);
+                get('subtitle').textContent =
+                    'Deployment · ' + p.lane + ' · ' + (p.map.package === '.' ? p.name : p.map.package);
+                get('counts').textContent =
+                    p.graph.nodes.length + ' components · ' + p.graph.edges.length + ' links';
+            } else {
+                if (canvas.graph) canvas.draw(null);
+                get('counts').textContent = p.map ? 'No deployment map' : 'Reading saved files…';
+            }
+            get('legend').hidden = true;
+        } else if (s.project?.graph) {
             if (canvas.graph !== s.project.graph) canvas.draw(s.project.graph);
             const fileMap = s.project.mode === 'related';
             canvas.highlight(fileMap ? String(s.project.focus) : s.project.mode, null, []);
@@ -312,6 +353,7 @@ function chooseCall(call, replaying = false) {
 }
 function select(id, reveal = false) {
     if (s.busy) s.follow = false;
+    if (s.tab === 'architecture' && s.project?.mode === 'deployment') return actions.component(id);
     if (s.tab === 'architecture' && s.project?.graph)
         return s.project.mode === 'related' ? actions.focusFile(Number(id)) : actions.viewProject(id);
     s.selected = id;
@@ -476,6 +518,12 @@ function handle(m) {
             if (m.action) configure(m.action);
             break;
         }
+        case 'deployment':
+            if (s.project?.mode !== 'deployment' || s.project.mapFile !== m.id) break;
+            s.project.map = m.map;
+            if (m.map?.items?.length) deployGraph(s.project);
+            if (s.tab === 'architecture') update();
+            break;
         case 'architecture':
             s.project = m.project;
             if (s.project.files) {

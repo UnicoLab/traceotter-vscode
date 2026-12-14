@@ -6,7 +6,7 @@ const { collect, interpreter, trusted } = require('./python');
 const { page } = require('./webview');
 const { invoke, validateRequest } = require('./runtime');
 const { debug } = require('./debug');
-const { architecture, destination, exclude } = require('./architecture');
+const { architecture, deployment, destination, exclude } = require('./architecture');
 const { entries, detect, rankFile } = require('./discovery');
 const { window, workspace, commands } = vscode;
 
@@ -47,6 +47,7 @@ class Studio {
             this.read?.abort();
             this.job?.abort();
             this.scan?.abort();
+            this.mapping?.abort();
             clearTimeout(this.timer);
             this.diagnostics.dispose();
             closed();
@@ -187,7 +188,45 @@ class Studio {
 
     async receive(m) {
         switch (m.type) {
+            case 'deployment': {
+                if (!this.index) return;
+                this.mapping?.abort();
+                const scan = (this.mapping = new AbortController());
+                try {
+                    const result = await deployment(this.ctx, this.index, m.id, scan.signal);
+                    if (scan.signal.aborted) return;
+                    this.map = result;
+                    this.send({ type: 'deployment', id: m.id, map: result });
+                } catch (e) {
+                    if (!scan.signal.aborted)
+                        this.send({ type: 'deployment', id: m.id, map: { error: e.message } });
+                }
+                return;
+            }
+            case 'evidence': {
+                if (!Number.isInteger(m.index)) return;
+                const point = (m.edge ? this.map?.edges : this.map?.items)?.[m.index];
+                if (!point || !Number.isInteger(point.line)) return;
+                const file = await destination(this.index, point.file);
+                if (!file) return;
+                const doc = await workspace.openTextDocument(file.uri);
+                const start = doc.lineAt(Math.max(0, Math.min(point.line, doc.lineCount - 1))).range.start;
+                this.automatic = false;
+                this.jumpingTo = file.uri.toString();
+                try {
+                    await window.showTextDocument(doc, {
+                        viewColumn: this.origin,
+                        selection: new vscode.Range(start, start),
+                        preview: false,
+                    });
+                } finally {
+                    this.jumpingTo = undefined;
+                }
+                return;
+            }
             case 'architecture': {
+                this.mapping?.abort();
+                this.map = undefined;
                 this.scan?.abort();
                 const scan = (this.scan = new AbortController());
                 try {
@@ -409,7 +448,11 @@ function activate(ctx) {
     }
     async function open(uri, action, automatic = false, preferred) {
         trusted();
-        if (automatic && [...panels.values()].some((panel) => panel.debugging)) return;
+        if (
+            automatic &&
+            [...panels.values()].some((panel) => panel.debugging || panel.jumpingTo === uri?.toString())
+        )
+            return;
         if (!uri) {
             const active = [...panels.values()].find((s) => s.panel.active);
             if (active) return active.show(action);

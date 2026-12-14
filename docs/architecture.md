@@ -19,6 +19,10 @@ On the **File map**, solid arrows connect imports, package entry points and reco
 
 For a faster starting point, right-click a folder in Explorer and choose **TraceOtter: Open Agent from Workspace**. It prioritizes `langgraph.json` targets and typical entry filenames such as `agent.py`, `graph.py` and `workflow.py`.
 
+## Inspect a deployed service
+
+Choose **Deployment** on the overview or a selected file card. Follow the package into its runtime image, find the application entry point and navigate request authentication, proxies, service clients and callback code. [Read the deployment map](deployment.md) to understand the difference between a declaration and a runtime observation.
+
 ## Read a class-based graph
 
 Open a class with `build_graph(self)`. TraceOtter follows `StateGraph(...)` and `self.new_graph()`, resolves bound methods such as `self.review` and uses state annotations to populate **State**. Click a node to jump to the method definition. Select **Input** or **Output** to inspect visible contracts and conversion methods.

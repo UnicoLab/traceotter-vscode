@@ -161,6 +161,54 @@ class DeskAgent(HostedAgent):
         path.join(app, 'app.py'),
         'from desk.agent import DeskAgent\nagent = DeskAgent(service)\n',
     );
+    const service = path.join(root, 'services', 'tickets');
+    fs.writeFileSync(
+        path.join(service, 'pyproject.toml'),
+        '[project]\nname = "desk"\n[build-system]\nbuild-backend="setuptools.build_meta"\n',
+    );
+    fs.writeFileSync(
+        path.join(service, 'Dockerfile'),
+        `FROM python AS build
+COPY pyproject.toml uv.lock ./
+COPY src/ src/
+RUN uv sync --frozen --no-editable
+FROM python AS runtime
+COPY --from=build /workspace/.venv /app/.venv
+COPY settings.yaml ./
+EXPOSE 8080
+CMD ["uvicorn", "desk.service:app", "--port", "8080"]
+`,
+    );
+    fs.writeFileSync(
+        path.join(service, 'settings.yaml'),
+        `oidc:
+  issuer: private-example
+proxy_services:
+  base_url: hidden-example
+proxy_agents:
+  base_url: private-example
+support:
+  prompts:
+    reply_system: |
+      Answer {{ ticket }} using only the supplied policy.
+`,
+    );
+    fs.writeFileSync(
+        path.join(app, 'service.py'),
+        `from desk.agent import DeskAgent
+settings = load_settings()
+client = ModelAuthManager(settings)
+model = ChatOpenAI(auth=client)
+agent = DeskAgent(model)
+tokens = IdentityTokenCreator(settings.oidc)
+registry = RegistryClient(tokens)
+auth = Authentication(registry, TokenInspector())
+queue = EventQueue(timeout=settings.proxy_agents.timeout)
+handler = RequestHandler(auth=auth, agent=agent, queue=queue, state=RedisClient())
+app = FastAPI()
+app.include_router(build_routes(handler))
+`,
+    );
     const hosted = await openAuto(path.join(app, 'app.py'), 'app.py');
     await hosted.locator('[data-id=route]').click();
     assert.match(await hosted.locator('#details').innerText(), /assign/);
@@ -189,6 +237,50 @@ class DeskAgent(HostedAgent):
     await hosted.getByRole('button', { name: 'Back to entry', exact: true }).click();
     assert.match(await hosted.locator('#details').innerText(), /RequestContext/);
     console.log('Verified hosted agent call graph, cross-module search and breakpoint placement.');
+
+    await hosted.locator('#find').clear();
+    await hosted.locator('[data-tab=prompts]').click();
+    assert.match(await hosted.locator('#details').innerText(), /supplied policy/);
+    await hosted.locator('[data-tab=architecture]').click();
+    await hosted.locator('.deploy-entry').click({ timeout: 30000 });
+    await hosted.locator('.component-select').waitFor();
+    assert.match(await hosted.locator('#details').innerText(), /uv.lock/);
+    await hosted.locator('[data-id=launch]').click();
+    assert.match(await hosted.locator('#details').innerText(), /desk.service:app/);
+    const capture = async (name) => {
+        if (!previews) return;
+        await hosted.evaluate(() =>
+            Promise.all(
+                document
+                    .getAnimations()
+                    .filter((a) => a.effect.getTiming().iterations === 1)
+                    .map((a) => a.finished.catch(() => {})),
+            ),
+        );
+        await hosted.locator('body').screenshot({ scale: 'css', path: path.join(previews, name + '.png') });
+    };
+    await capture('deployment');
+    await hosted.locator('.evidence-card .evidence').first().click();
+    await until(
+        () =>
+            vscode.window.activeTextEditor?.document.fileName.endsWith('Dockerfile') &&
+            vscode.window.activeTextEditor.selection.start.line === 8,
+        'container launch source',
+    );
+    await hosted.locator('[data-lane=Request]').click();
+    await hosted.locator('[data-id=handler]').click();
+    assert.match(await hosted.locator('#details').innerText(), /Request auth/);
+    await capture('request');
+    await hosted.locator('[data-lane=Access]').click();
+    await hosted.locator('[data-id=proxy]').click();
+    assert.match(await hosted.locator('#details').innerText(), /Only timeout reads/);
+    assert.doesNotMatch(await hosted.locator('#details').innerText(), /private-example|hidden-example/);
+    await capture('access');
+    await hosted.locator('[data-lane=Services]').click();
+    assert.ok(await hosted.locator('[data-id=modelAuth]').isVisible());
+    console.log(
+        'Verified package checks, launch navigation, service wiring, proxy evidence and settings prompts.',
+    );
 
     const configured = process.env.AGENT_GRAPH_TEST_SOURCES;
     if (!configured) return;
@@ -221,6 +313,12 @@ class DeskAgent(HostedAgent):
             filter: (f) =>
                 fs.lstatSync(f).isDirectory() || (!fs.lstatSync(f).isSymbolicLink() && f.endsWith('.py')),
         });
+        const manifests = ['Dockerfile', 'Makefile', 'settings.yaml', 'pyproject.toml'];
+        for (const name of manifests) {
+            const f = path.join(path.dirname(src), name);
+            if (fs.existsSync(f) && fs.lstatSync(f).isFile())
+                fs.copyFileSync(f, path.join(path.dirname(dst), name));
+        }
         for (const relative of entries) {
             const file = path.join(dst, relative);
             const title =
@@ -235,7 +333,21 @@ class DeskAgent(HostedAgent):
             await view.locator('.repo-filter').waitFor({ timeout: 30000 });
             await view.getByRole('button', { name: 'Explore this file' }).click();
             assert.ok((await view.locator('.repo-context .repo-item').count()) > 0);
-            console.log('Verified ' + total + ' navigable functions in a supplied host entry point.');
+            if (fs.existsSync(path.join(path.dirname(dst), 'Dockerfile'))) {
+                await view.getByRole('button', { name: 'Deployment', exact: true }).click();
+                await view.locator('.component-select').waitFor();
+                await view.locator('[data-lane=Access]').click();
+                for (const id of ['auth', 'identity', 'modelAuth', 'proxy'])
+                    assert.ok(await view.locator('[data-id=' + id + ']').isVisible());
+                await view.locator('[data-lane=Services]').click();
+                for (const id of ['callbacks', 'storage', 'telemetry'])
+                    assert.ok(await view.locator('[data-id=' + id + ']').isVisible());
+            }
+            console.log(
+                'Verified ' +
+                    total +
+                    ' navigable functions and deployment layers in a supplied host entry point.',
+            );
         }
     }
     console.log(

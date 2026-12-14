@@ -59,7 +59,7 @@ Open [Support workflow](start.md). Select `draft_reply` and click its line numbe
 
 Open **Prompts** and scroll to **Source library**. Search for a version, placeholder or phrase. Expand a result and choose **Open source** to jump to its declaration. Where a local method or a literal prompt key links a node to a template, its node link opens the relevant part of the graph.
 
-The preview looks for prompt constants, common LangChain constructors and local files such as `prompts.json`, `prompts.yaml` and text or Jinja templates in a neighboring `prompts/` folder. The YAML reader handles simple mappings and block strings. Dynamic lookups, includes and complex YAML can require manual inspection.
+The preview looks for prompt constants, common LangChain constructors and local files such as `prompts.json`, `prompts.yaml` explicit prompt sections in package settings, and text or Jinja templates in a neighboring `prompts/` folder. The YAML reader handles simple mappings and block strings. Dynamic lookups, includes and complex YAML can require manual inspection.
 
 A template in the library may be a fallback or one of several versions. **Model calls** shows messages seen by compatible callbacks, including nested LangChain models when their SDK preserves the callback context. An external prompt service or a model client without callbacks can leave this section empty.
 

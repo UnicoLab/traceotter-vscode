@@ -2364,3 +2364,110 @@ body[data-tab='architecture'] #details {
     max-height: 65px;
     overflow: auto;
 }
+
+.deploy-entry {
+    background: color-mix(in srgb, var(--blue) 8%, var(--pane));
+    color: var(--blue);
+    border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+    display: flex;
+    width: 100%;
+    margin-top: 8px;
+    justify-content: flex-start;
+    white-space: normal;
+    text-align: left;
+    padding: 10px 12px;
+}
+.deploy-entry small {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+}
+.package-path {
+    font: 11px var(--mono);
+    display: block;
+    overflow-wrap: anywhere;
+    margin-top: 7px;
+    color: var(--muted);
+}
+.layers {
+    margin: 12px 0;
+}
+.component-head,
+.evidence-card,
+.build-check {
+    margin: 8px 0;
+    padding: 10px 11px;
+    background: var(--pane);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.component-head {
+    background: var(--wash);
+    border-color: color-mix(in srgb, var(--mint) 30%, var(--line));
+}
+.component-select {
+    max-width: 100%;
+    width: 100%;
+    font-weight: 550;
+    color: var(--mint);
+}
+.evidence-card strong,
+.build-item code {
+    font: 12px var(--mono);
+    color: var(--blue);
+}
+.evidence-card.connection .link {
+    white-space: normal;
+    text-align: left;
+    justify-content: flex-start;
+    padding: 1px 0;
+}
+.evidence-card .hint,
+.component-head .hint,
+.build-item .hint {
+    margin: 5px 0 0;
+    font-size: 12px;
+}
+.evidence-card .row {
+    margin: 3px 0 0;
+}
+.evidence-card small {
+    font-size: 11px;
+    color: var(--muted);
+}
+.evidence-card .evidence,
+.build-item .evidence {
+    padding: 1px 0;
+    white-space: normal;
+    font: 11px var(--mono);
+    min-height: 22px;
+}
+.build-check {
+    background: color-mix(in srgb, var(--amber) 7%, var(--pane));
+    border-color: color-mix(in srgb, var(--amber) 32%, var(--line));
+}
+.build-check summary {
+    color: var(--amber);
+    margin: 0;
+}
+.build-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 3px 7px;
+    border-top: 1px solid var(--line);
+    margin-top: 9px;
+    padding-top: 6px;
+}
+.build-item .hint {
+    flex-basis: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .component-head,
+    .evidence-card,
+    .build-item {
+        animation: reveal-case 0.18s ease-out;
+    }
+}

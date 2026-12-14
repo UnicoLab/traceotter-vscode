@@ -14,7 +14,9 @@ async function architecture(ctx, entry, signal) {
     const pattern = (glob) => new vscode.RelativePattern(folder || root, glob);
     const [priority, rest, python] = await Promise.all([
         vscode.workspace.findFiles(
-            pattern('**/{agent.py,graph.py,workflow.py,chain.py,pyproject.toml,langgraph.json}'),
+            pattern(
+                '**/{agent.py,graph.py,workflow.py,chain.py,pyproject.toml,langgraph.json,Dockerfile,Dockerfile.*,Containerfile,Makefile,settings.yaml,settings.yml,config.yaml,config.yml,config.toml,settings.toml,setup.py}',
+            ),
             exclude,
             maxFiles,
         ),
@@ -59,6 +61,25 @@ async function architecture(ctx, entry, signal) {
     };
 }
 
+async function deployment(ctx, index, id, signal) {
+    trusted();
+    const selected = await destination(index, id);
+    if (!selected) throw Error('Choose a file inside the indexed project.');
+    const { paths, root } = index;
+    const python = await interpreter(selected.uri);
+    const input = JSON.stringify({
+        root,
+        path: selected.uri.fsPath,
+        paths: paths.map((file) => path.relative(root, file)),
+    });
+    return collect(python, ['-I', '-S', ctx.asAbsolutePath('python/deployment.py')], {
+        cwd: root,
+        input,
+        signal,
+        timeout: 18000,
+    });
+}
+
 // Webviews send only an index. Resolve and recheck the indexed file before opening it.
 async function destination(index, id, target) {
     trusted();
@@ -70,4 +91,4 @@ async function destination(index, id, target) {
     const declaration = index.data.files[id].targets.find(([name]) => name === target);
     return { uri: vscode.Uri.file(file), line: declaration?.[1] || 0, symbol: declaration?.[0] };
 }
-module.exports = { architecture, destination, exclude };
+module.exports = { architecture, deployment, destination, exclude };

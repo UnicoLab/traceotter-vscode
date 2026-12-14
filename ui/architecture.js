@@ -1,4 +1,5 @@
 import { el, button } from './common';
+import { deploymentDetails } from './deployment';
 
 const folder = (file) => file.path.split('/').slice(0, -1).join('/') || '.';
 const basename = (file) => file.path.split('/').at(-1);
@@ -100,6 +101,7 @@ export function focusProject(project, index) {
 }
 
 export function projectDetails(out, project, actions) {
+    if (project?.mode === 'deployment') return deploymentDetails(out, project, actions);
     const header = el('div', 'row');
     header.append(
         el('h2', '', project?.name || 'Architecture'),
@@ -200,6 +202,7 @@ export function projectDetails(out, project, actions) {
     links.append(
         button('Open source', () => actions.openFile(focus, active.targets[0]?.[0], false), 'link', 'code'),
     );
+    links.append(button('Deployment', () => actions.deployment(focus), 'link', 'graph'));
     if (focus !== project.current)
         links.append(button('Back to agent', () => actions.focusFile(project.current), 'link'));
     selected.append(links);
@@ -236,7 +239,9 @@ export function projectDetails(out, project, actions) {
             el('code', '', current.path),
             button('Explore this file', () => actions.focusFile(project.current), 'primary', 'graph'),
         );
-        overview.append(card, el('h3', '', 'Browse the repository'));
+        const open = button('Deployment', () => actions.deployment(project.current), 'deploy-entry', 'graph');
+        open.append(el('small', '', 'Build · Auth · Services'));
+        overview.append(card, open, el('h3', '', 'Browse the repository'));
         for (const section of project.sections) {
             if (!section.count) continue;
             const item = button(section.label, () => actions.viewProject(section.id), 'field');

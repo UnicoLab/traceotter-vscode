@@ -51,6 +51,16 @@ Open a Python agent in a trusted folder. **Automatic preview is on by default.**
 
 TraceOtter recognizes class builders, typed graph methods, Agentomatic and Agents Hub packages. Hosted handlers such as `execute(ctx)` get an inferred call graph. [See how detection, execution and breakpoints work →](docs/architecture.md)
 
+## 📦 Follow the packaged service
+
+Choose **Architecture → Deployment** to follow a container build into its Python entry point. Inspect the request handler, inbound authentication, model identity, proxies, persistence and callbacks. Click the file and line on a card to check the source.
+
+| **What gets launched?** | **Which identity does it use?** |
+| --- | --- |
+| [![Image build, runtime files and Uvicorn launch command](docs/deployment.png)](docs/deployment.png) | [![Separate identity providers with proxy declarations and timeout reads](docs/access.png)](docs/access.png) |
+
+[Read the deployment map →](docs/deployment.md) The map distinguishes declarations and source references. Confirm effective routing with a deployment trace.
+
 ## 🧭 Pick an investigation
 
 | If you’re asking… | Start here |
