@@ -15,6 +15,37 @@ METHODS = (ast.FunctionDef, ast.AsyncFunctionDef)
 TYPED = {"GraphAgent", "LangGraphAgent", "ModelAgent", "BaseGraphAgent"}
 
 
+def package_provider(tree, manifest):
+    """Match a typed agent's base import to a sibling PEP 517 build backend."""
+    section = re.search(r"(?ms)^\s*\[build-system\]\s*$(.*?)(?=^\s*\[|\Z)", manifest)
+    if not section:
+        return {}
+    backend = re.search(
+        r"""(?m)^\s*build-backend\s*=\s*['"]([a-zA-Z_]\w*)_build['"]""", section[1]
+    )
+    if not backend:
+        return {}
+    sdk = backend[1]
+    bases = {
+        item.asname or item.name
+        for n in tree.body
+        if isinstance(n, ast.ImportFrom)
+        and not n.level
+        and (n.module or "").split(".")[0] == sdk
+        for item in n.names
+        if item.name in TYPED
+    }
+    return {
+        n.name: sdk
+        for n in tree.body
+        if isinstance(n, ast.ClassDef)
+        and any(
+            getattr(b.value if isinstance(b, ast.Subscript) else b, "id", None) in bases
+            for b in n.bases
+        )
+    }
+
+
 def fields(scope, schema, visited=None):
     """Include inherited local dataclass, TypedDict and model fields."""
     visited = set() if visited is None else visited
@@ -243,13 +274,7 @@ def decorate(scope, graph, cls, methods, base, params, children):
             or None in args.kw_defaults
         ):
             graph["requiresArgs"] = True
-    if base == "BaseGraphAgent" and len(params) == 1 and graph["kind"] == "Agent graph":
-        graph["kind"] = "Agentomatic"
-    if (
-        base in ("GraphAgent", "ModelAgent", "LangGraphAgent")
-        and "agents_hub" in scope.frameworks
-    ):
-        graph["host"] = "Agents Hub"
+    if base in ("GraphAgent", "ModelAgent", "LangGraphAgent"):
         graph["sample"] = example(scope)
     if len(params) >= 2:
         graph["inputs"] = contract(scope, params[0])

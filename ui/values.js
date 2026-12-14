@@ -159,7 +159,7 @@ export function data(name, value, open = false) {
     return d;
 }
 
-function difference(value) {
+export function difference(value) {
     if (!value || typeof value !== 'object') return scalar(value);
     return data('Value', value);
 }
@@ -193,6 +193,7 @@ export function outcome(out, s, actions) {
     if (s.result && !s.result.paused)
         buttons.append(button('Use as expected', () => actions.retry(value), 'link'));
     out.append(buttons);
+    s.lab.traceActions(out);
     if (s.test)
         out.append(data('Submitted input' + (s.test.schema ? ' · ' + s.test.schema : ''), s.test.input));
     if (expected) out.append(data('Expected output', expected.value));

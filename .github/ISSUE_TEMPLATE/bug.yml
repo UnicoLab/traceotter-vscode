@@ -1,0 +1,27 @@
+name: Report a bug
+description: Help us reproduce a problem in preview, testing or debugging.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Use invented data. Leave out private code, personal paths, real prompts, customer names, tokens and raw logs.
+  - type: input
+    id: versions
+    attributes:
+      label: Environment and versions
+      description: Include TraceOtter, VS Code, OS, Python and the relevant Python packages.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Start with one of the offline examples or include a minimal synthetic example.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

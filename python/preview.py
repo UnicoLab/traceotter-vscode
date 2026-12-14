@@ -108,9 +108,7 @@ def local_symbols(tree, file, root, buffers):
             return None
         seen.add((origin, stmt, item.name))
         module = stmt.module or ""
-        if not stmt.level and module.startswith(
-            ("langchain", "langgraph", "typing", "agentomatic", "agents_hub")
-        ):
+        if not stmt.level and module.startswith(("langchain", "langgraph", "typing")):
             return None
         path = project_index.resolve(
             origin, root, module, stmt.level, packages, Path.is_file
@@ -157,11 +155,6 @@ class Scope:
         self.state_type = None
         self.class_values = dict(assignments(owner.body)) if owner else {}
         self.body = (factory or tree).body
-        self.frameworks = {
-            (stmt.module or "").split(".")[0]
-            for stmt in tree.body
-            if isinstance(stmt, ast.ImportFrom)
-        }
         self.factory, self.path, self.aliases = factory, path, aliases
         self.symbols = {
             **imports,
@@ -482,7 +475,10 @@ class Scope:
                             model.pop("required", None)
                         graph[direction + "s"] = model
             return graph
-        if self.owner or "agentomatic" in self.frameworks:
+        if self.owner or any(
+            isinstance(expr, ast.Call) and self.name(expr.func) == "GraphBuilder"
+            for expr in self.env.values()
+        ):
             name = {
                 "node": "add_node",
                 "edge": "add_edge",
@@ -833,6 +829,16 @@ def preview(request):
         )
     )
     watched = [str(path) for path in modules]
+    if file.name == "agent.py" and any("sample" in graph for graph in graphs):
+        manifest = file.with_name("pyproject.toml")
+        text = project_index.read(manifest, root)
+        if text is not None:
+            watched.append(str(manifest))
+            provider = class_graphs.package_provider(tree, text)
+            if provider:
+                for graph in graphs:
+                    if graph["symbol"] in provider and not graph.get("member"):
+                        graph["provider"] = provider[graph["symbol"]]
     graphs.sort(key=lambda g: 0 if "team" in g else 1)
     inventory = inspect_source(tree, file, graphs)
     for path, related in modules.items():

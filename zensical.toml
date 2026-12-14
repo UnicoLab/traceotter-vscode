@@ -15,6 +15,7 @@ nav = [
     { "Explore a repository" = "architecture.md" },
     { "Follow a packaged agent" = "deployment.md" },
     { "Trace a graph" = "graph.md" },
+    { "Test Lab" = "experiments.md" },
     { "Test structured inputs" = "testing.md" },
     { "Evaluate retrieval" = "rag.md" },
     { "Follow agent handoffs" = "teams.md" },
@@ -28,6 +29,7 @@ nav = [
     { "Troubleshooting" = "troubleshooting.md" },
   ] },
   { "Contribute" = [
+    { "Join the project" = "contribute.md" },
     { "Development" = "development.md" },
     { "Release guide" = "releases.md" },
   ] },

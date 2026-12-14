@@ -6,6 +6,8 @@ from contextvars import ContextVar
 import dataclasses
 import functools
 import inspect
+import importlib
+import sys
 from pathlib import Path
 import time
 import uuid
@@ -105,7 +107,7 @@ def wrap_handler(handler, name, visits):
     return handler_sync
 
 
-class Agentomatic:
+class TransformAgent:
     def __init__(self, agent):
         self.agent = agent
         self.visits = None
@@ -140,7 +142,7 @@ class Agentomatic:
                 nodes.update(original)
 
 
-class HubEvents:
+class TaskEvents:
     """Subscribe only to task boundaries. Ignore raw prompts and unrelated host events."""
 
     def __init__(self, visits, runtime):
@@ -167,13 +169,16 @@ class HubEvents:
             self.tasks[key] = self.visits.begin(name, task.get("input"), agent)
 
 
-class Hub:
+class PackageAgent:
     def __init__(self, request, stack):
+        self.provider = request.get("provider", "")
+        if not self.provider.isidentifier() or self.provider.startswith("__"):
+            raise ValueError("Invalid local package provider.")
         try:
-            from agents_hub_build.project import Project
-        except ImportError as exc:
+            Project = importlib.import_module(self.provider + "_build.project").Project
+        except (ImportError, AttributeError) as exc:
             raise ImportError(
-                "Select the package environment containing the Agents Hub SDK."
+                "Select the environment with the project's build and runtime SDKs."
             ) from exc
         project = Project.read(Path(request["path"]).parent)
         if project.class_name != request["symbol"]:
@@ -190,17 +195,18 @@ class Hub:
         return self.cls.output_model.model_json_schema()
 
     async def ainvoke(self, payload):
-        from agents_hub.folder import local_runtime
-
+        local_runtime = importlib.import_module(self.provider + ".folder").local_runtime
         runtime = local_runtime(self.cls)
         async with runtime:
             token = None
             if self.visits:
-                try:
-                    from agentpack.tracing import current_trace
-
-                    token = current_trace.set(HubEvents(self.visits, runtime))
-                except ImportError:
+                # Only use a tracing context exposed by the loaded runtime itself.
+                root = type(runtime).__module__.split(".")[0]
+                tracing = sys.modules.get(root + ".tracing")
+                current_trace = getattr(tracing, "current_trace", None)
+                if isinstance(current_trace, ContextVar):
+                    token = current_trace.set(TaskEvents(self.visits, runtime))
+                else:
                     self.visits.emit(
                         dict(
                             type="warning",

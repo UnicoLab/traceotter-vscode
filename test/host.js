@@ -318,6 +318,62 @@ async function run() {
                 'TraceOtter icon',
             );
         }
+        await openExample('support');
+        const labButton = (name, root = '#details') =>
+            frame.locator(root).getByRole('button', { name, exact: true }).click();
+        const labField = (name) => frame.locator('#lab-dialog').getByLabel(name, { exact: true });
+        assert.equal(await frame.locator('.credit a').first().getAttribute('href'), 'https://unicolab.ai/');
+        await click('#run');
+        await click('#input-json');
+        await frame.locator('#input').fill('{"question":"Can I return my order?"}');
+        await click('#confirm');
+        await labButton('Pin baseline');
+        assert.match(await details(), /Baseline pinned/);
+        await click('[data-tab=trace]');
+        await labButton('Save case');
+        await labField('Case name').fill('Returns · reviewed reply');
+        await labField('Must visit').selectOption('review');
+        await labField('Max duration · ms').fill('10000');
+        await labButton('Save', '#lab-dialog');
+        await click('#run');
+        await frame.locator('#input').fill('{"question":"Help with a delivery"}');
+        await click('#confirm');
+        await labButton('Compare runs');
+        assert.match(await details(), /Route split at visit 2/);
+        assert.ok(await frame.locator('[data-id=handoff].lab-changed').isVisible());
+        assert.match(await details(), /lookup_policy → handoff/);
+        await shot('compare');
+        await frame.locator('.lab-visit button').first().click();
+        assert.equal(await frame.locator('body').getAttribute('data-tab'), 'trace');
+        await click('#result');
+        await labButton('Save case');
+        await labField('Case name').fill('Delivery · keep in self-service');
+        await labField('Must avoid').selectOption('handoff');
+        await labButton('Save', '#lab-dialog');
+        await labButton('Run suite');
+        assert.match(await frame.locator('#lab-dialog').innerText(), /incur charges/);
+        await labButton('Start suite', '#lab-dialog');
+        await until(async () => (await frame.locator('.lab-status.Fail').count()) === 1, 'suite result');
+        assert.equal(await frame.locator('.lab-status.Pass').count(), 1);
+        assert.match(await details(), /Unexpected visit · handoff/);
+        assert.match(await details(), /5 \/ 5 nodes visited/);
+        await shot('lab');
+        await labButton('Report');
+        const report = await frame.getByLabel('Markdown report').inputValue();
+        assert.match(report, /Pass/);
+        assert.match(report, /Fail/);
+        assert.doesNotMatch(report, /delivery|self-service|review|handoff|return/i);
+        await labButton('Close', '#lab-dialog');
+        await frame.locator('.lab-case').last().getByRole('button', { name: 'Open input' }).click();
+        assert.match(await frame.locator('#input').inputValue(), /delivery/);
+        await click('#cancel');
+        await click('[data-tab=trace]');
+        await labButton('Clear');
+        await click('[data-tab=tests]');
+        assert.equal(await frame.locator('.lab-case').count(), 0);
+        console.log(
+            'Verified baseline, visit comparison, case checks, suite execution, metrics report, recall and clear.',
+        );
         await openExample('trails');
         await click('#run');
         const requestField = (name) =>
@@ -427,6 +483,19 @@ async function run() {
                 vscode.window.activeTextEditor.selection.start.line + 1 === allocatedAt,
             'allocation source line',
         );
+        await click('[data-tab=tests]');
+        await labButton('Save case');
+        await labField('Case name').fill('Return policy in the top two');
+        await labField('Required document').selectOption('id:returns:1');
+        await labField('In final top K').fill('2');
+        await shot('ranking');
+        await labButton('Save', '#lab-dialog');
+        await labButton('Run suite');
+        await labButton('Start suite', '#lab-dialog');
+        await until(
+            async () => (await frame.locator('.lab-status.Pass').count()) === 1,
+            'reference in final top two',
+        );
         await click('#run');
         const question = frame.locator('#input-fields').getByLabel('$.question', { exact: true });
         assert.match(await question.inputValue(), /defective item/);
@@ -481,7 +550,7 @@ async function run() {
         }
         await require('./source-host')({ vscode, root, page, until, execute, previews });
     } catch (e) {
-        if (process.env.AGENT_GRAPH_TEST_SOURCES || frame.isDetached()) throw e;
+        if (frame.isDetached()) throw e;
         console.log((await frame.locator('body').innerText()).slice(0, 1800));
         console.error(e);
         if (previews)

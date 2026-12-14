@@ -137,8 +137,8 @@ async def target(request, stack):
     symbol = request["symbol"]
     if not symbol.isidentifier() or symbol.startswith("__"):
         raise ValueError("Choose a module-level variable or zero-argument factory.")
-    if request.get("adapter") == "agents_hub" and request.get("factory"):
-        return class_runtime.Hub(request, stack)
+    if request.get("adapter") == "package" and request.get("factory"):
+        return class_runtime.PackageAgent(request, stack)
     module = load_module(request["path"])
     if symbol not in vars(module):
         raise ValueError(
@@ -181,10 +181,13 @@ async def target(request, stack):
         if inspect.isawaitable(value):
             value = await value
         is_class = False
-    if callable(getattr(value, "atransform", None)) and any(
-        cls.__module__.split(".")[0] == "agentomatic" for cls in type(value).__mro__
+    if (
+        inspect.iscoroutinefunction(getattr(value, "atransform", None))
+        and callable(getattr(value, "build_graph", None))
+        and hasattr(getattr(value, "graph", None), "nodes")
+        and not callable(getattr(value, "ainvoke", None))
     ):
-        return class_runtime.Agentomatic(value)
+        return class_runtime.TransformAgent(value)
     if not any(
         callable(getattr(value, key, None))
         for key in ("get_graph", "invoke", "ainvoke")
@@ -761,7 +764,9 @@ async def execute_target(request, emit, reader, stack):
     profile = None
     handler = None
     if request["action"] in ("run", "debug"):
-        adapted = isinstance(value, (class_runtime.Agentomatic, class_runtime.Hub))
+        adapted = isinstance(
+            value, (class_runtime.TransformAgent, class_runtime.PackageAgent)
+        )
         if adapted:
             value.visits = class_runtime.Visits(emit, clean, MAX_VISITS)
         if not accepts_config:

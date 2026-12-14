@@ -36,6 +36,12 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 </figure>
 </div>
 
+## Turn a trace into a regression test
+
+Pin a good run, try another request and inspect the first changed visit. Save a case to protect a required route, a response field or a document’s place in the results. [Try Test Lab →](experiments.md)
+
+[![Test Lab highlights a route change in a support workflow](compare.png)](experiments.md)
+
 ## What are you investigating?
 
 <div class="ot-cards" markdown="1">
@@ -55,6 +61,8 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 
 Open a Python file in a trusted workspace. TraceOtter previews recognized agents as you edit. [Explore a repository](architecture.md) to follow imports, package entry points and hosted Python calls. Use [Deployment](deployment.md) to inspect packaging, authentication and service wiring. Read [what runs in each mode](privacy.md) before loading a live agent.
 
-[Commands and settings](settings.md) · [Troubleshooting](troubleshooting.md) · [Build from source](development.md)
+[Commands and settings](settings.md) · [Troubleshooting](troubleshooting.md) · [Build from source](development.md) · [Contribute](contribute.md)
+
+Made for you with ♥ by [UnicoLab](https://unicolab.ai/).
 
 </div>

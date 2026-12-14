@@ -364,6 +364,18 @@ export function cases() {
     return {
         open,
         collect,
+        restore(c) {
+            drafts.set(c.target, {
+                input: pretty(c.input),
+                inputMode: 'json',
+                expected: c.expectation ? pretty(c.expectation.value) : undefined,
+                expectedMode: 'json',
+                enabled: !!c.expectation,
+                comparison: c.expectation?.subset ? 'subset' : 'exact',
+                config: pretty(c.config),
+                interactive: false,
+            });
+        },
         focus: () => input.focus(),
         has: (target) => current === target,
         reset: () => {

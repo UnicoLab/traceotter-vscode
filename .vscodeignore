@@ -23,3 +23,6 @@ requirements-*.txt
 .nvmrc
 .prettierrc.json
 .github/**
+CONTRIBUTING.md
+SECURITY.md
+CODE_OF_CONDUCT.md

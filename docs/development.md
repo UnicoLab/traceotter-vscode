@@ -2,6 +2,8 @@
 
 TraceOtter is a standalone VS Code extension. Its repository is [UnicoLab/traceotter-vscode](https://github.com/UnicoLab/traceotter-vscode). Install Node.js 24 and [uv](https://docs.astral.sh/uv/) for the development setup.
 
+[Start a contribution](contribute.md) or [report a problem](https://github.com/UnicoLab/traceotter-vscode/issues/new/choose). Keep reproductions synthetic, especially when collecting screenshots and tour frames.
+
 ## Build and test
 
 ```sh

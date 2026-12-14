@@ -2,6 +2,8 @@
 
 Use **Run** to try an input, check part of the response, and repeat the same case after changing one field. **Debug** opens the same form and follows the invocation through Microsoft Python Debugger.
 
+Want to compare two executions or run several saved requests? [Open Test Lab](experiments.md).
+
 ## Try a nested request
 
 Choose **TraceOtter: Create Offline Example → Typed trail search** and save [trails.py](https://github.com/UnicoLab/traceotter-vscode/blob/main/examples/trails.py). This example uses a LangChain runnable and two Pydantic models. Everything runs locally.

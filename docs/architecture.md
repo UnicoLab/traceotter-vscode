@@ -2,7 +2,7 @@
 
 Open the folder that contains your agent packages in desktop VS Code. In a trusted workspace, opening a recognized Python file brings up a preview beside the editor. Your code stays in focus.
 
-TraceOtter recognizes common graph builders and imports from LangGraph, LangChain, Deep Agents, Agentomatic and Agents Hub. It also looks for Python agent classes with an execution method. This source pass needs no provider credentials and never imports the application.
+TraceOtter recognizes common graph builders and imports from LangGraph, LangChain, Deep Agents and compatible SDK packages. It also looks for Python agent classes with an execution method. This source pass needs no provider credentials and never imports the application.
 
 ## Find the right entry point
 
@@ -39,8 +39,8 @@ The target selector lists discovered factories. **Run** can invoke a zero-argume
 
 ### Package runtimes
 
-- For Agentomatic, the worker uses the agent’s async transform and records compatible node handlers for the duration of a run. Input conversion and output conversion stay with the agent.
-- For an Agents Hub `agent.py` with a matching `pyproject.toml`, the worker uses the installed SDK’s source loader and local runtime. Install the SDK and required sibling distributions into the [selected environment](settings.md). A small literal `example_input` can prefill the JSON editor. Review it before running. Missing local model or service bindings can prevent execution.
+- For compatible graph classes with an async `atransform` method, the worker uses the agent’s async transform and records compatible node handlers for the duration of a run. Input conversion and output conversion stay with the agent.
+- For an `agent.py` whose imported base class matches a `<provider>_build` backend in `pyproject.toml`, the worker uses the installed SDK’s source loader and local runtime. Install the SDK and required sibling distributions into the [selected environment](settings.md). A small literal `example_input` can prefill the JSON editor. Review it before running. Missing local model or service bindings can prevent execution.
 - These adapters use their own invocation contracts. Leave **Runnable config** empty. If a runtime lacks a native graph export, **Source topology** keeps the static diagram alongside available measurements and task events.
 
 ## Follow an agent that needs a host

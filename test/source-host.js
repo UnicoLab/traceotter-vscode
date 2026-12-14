@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
-// Run in the disposable VS Code workspace. An optional set of user packages is
-// copied only for isolated source analysis, never imported or included in screenshots.
+// All files and services below are synthetic and live in the disposable test workspace.
 async function sourceHost({ vscode, root, page, until, execute, previews }) {
     const dir = path.join(root, 'packages', 'routing');
     fs.mkdirSync(dir, { recursive: true });
@@ -182,11 +181,11 @@ CMD ["uvicorn", "desk.service:app", "--port", "8080"]
     fs.writeFileSync(
         path.join(service, 'settings.yaml'),
         `oidc:
-  issuer: private-example
-proxy_services:
-  base_url: hidden-example
-proxy_agents:
-  base_url: private-example
+  issuer: issuer.invalid
+proxy_media:
+  base_url: media.invalid
+proxy_queue:
+  base_url: issuer.invalid
 support:
   prompts:
     reply_system: |
@@ -203,7 +202,7 @@ agent = DeskAgent(model)
 tokens = IdentityTokenCreator(settings.oidc)
 registry = RegistryClient(tokens)
 auth = Authentication(registry, TokenInspector())
-queue = EventQueue(timeout=settings.proxy_agents.timeout)
+queue = EventQueue(timeout=settings.proxy_queue.timeout)
 handler = RequestHandler(auth=auth, agent=agent, queue=queue, state=RedisClient())
 app = FastAPI()
 app.include_router(build_routes(handler))
@@ -274,86 +273,12 @@ app.include_router(build_routes(handler))
     await hosted.locator('[data-lane=Access]').click();
     await hosted.locator('[data-id=proxy]').click();
     assert.match(await hosted.locator('#details').innerText(), /Only timeout reads/);
-    assert.doesNotMatch(await hosted.locator('#details').innerText(), /private-example|hidden-example/);
+    assert.doesNotMatch(await hosted.locator('#details').innerText(), /issuer.invalid|media.invalid/);
     await capture('access');
     await hosted.locator('[data-lane=Services]').click();
     assert.ok(await hosted.locator('[data-id=modelAuth]').isVisible());
     console.log(
         'Verified package checks, launch navigation, service wiring, proxy evidence and settings prompts.',
-    );
-
-    const configured = process.env.AGENT_GRAPH_TEST_SOURCES;
-    if (!configured) return;
-    const folders = JSON.parse(configured);
-    let count = 0;
-    for (const [i, folder] of folders.entries()) {
-        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
-            if (!entry.isDirectory()) continue;
-            const source = path.join(folder, entry.name);
-            if (!fs.existsSync(path.join(source, 'agent.py'))) continue;
-            const destination = path.join(root, 'local-' + i, 'agents', entry.name);
-            fs.mkdirSync(destination, { recursive: true });
-            for (const file of fs.readdirSync(source, { withFileTypes: true })) {
-                if (file.isFile() && (file.name.endsWith('.py') || file.name === 'pyproject.toml'))
-                    fs.copyFileSync(path.join(source, file.name), path.join(destination, file.name));
-            }
-            const agent = await openAuto(path.join(destination, 'agent.py'), entry.name + '/agent.py');
-            assert.ok((await agent.locator('.edge').count()) >= 2);
-            assert.ok((await agent.locator('#details .link').count()) >= 1);
-            assert.equal(await agent.locator('#empty').isVisible(), false);
-            count++;
-        }
-    }
-    const extra = process.env.AGENT_GRAPH_TEST_HOST_PACKAGE;
-    if (extra) {
-        const { src, entries } = JSON.parse(extra);
-        const dst = path.join(root, 'local-host', 'src');
-        fs.cpSync(src, dst, {
-            recursive: true,
-            filter: (f) =>
-                fs.lstatSync(f).isDirectory() || (!fs.lstatSync(f).isSymbolicLink() && f.endsWith('.py')),
-        });
-        const manifests = ['Dockerfile', 'Makefile', 'settings.yaml', 'pyproject.toml'];
-        for (const name of manifests) {
-            const f = path.join(path.dirname(src), name);
-            if (fs.existsSync(f) && fs.lstatSync(f).isFile())
-                fs.copyFileSync(f, path.join(path.dirname(dst), name));
-        }
-        for (const relative of entries) {
-            const file = path.join(dst, relative);
-            const title =
-                path.basename(file) === 'agent.py'
-                    ? path.basename(path.dirname(file)) + '/agent.py'
-                    : path.basename(file);
-            const view = await openAuto(file, title);
-            assert.match(await view.locator('#subtitle').innerText(), /Python calls/);
-            const total = Number((await view.locator('#counts').innerText()).split(' of ')[1]?.split(' ')[0]);
-            assert.ok(total > 5);
-            await view.locator('[data-tab=architecture]').click();
-            await view.locator('.repo-filter').waitFor({ timeout: 30000 });
-            await view.getByRole('button', { name: 'Explore this file' }).click();
-            assert.ok((await view.locator('.repo-context .repo-item').count()) > 0);
-            if (fs.existsSync(path.join(path.dirname(dst), 'Dockerfile'))) {
-                await view.getByRole('button', { name: 'Deployment', exact: true }).click();
-                await view.locator('.component-select').waitFor();
-                await view.locator('[data-lane=Access]').click();
-                for (const id of ['auth', 'identity', 'modelAuth', 'proxy'])
-                    assert.ok(await view.locator('[data-id=' + id + ']').isVisible());
-                await view.locator('[data-lane=Services]').click();
-                for (const id of ['callbacks', 'storage', 'telemetry'])
-                    assert.ok(await view.locator('[data-id=' + id + ']').isVisible());
-            }
-            console.log(
-                'Verified ' +
-                    total +
-                    ' navigable functions and deployment layers in a supplied host entry point.',
-            );
-        }
-    }
-    console.log(
-        'Verified automatic source previews, edges and source links across ' +
-            count +
-            ' supplied agent modules.',
     );
 }
 module.exports = sourceHost;
