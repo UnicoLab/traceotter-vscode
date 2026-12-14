@@ -132,6 +132,23 @@ async function run() {
         );
         await frame.locator(selector).screenshot({ scale: 'css', path: path.join(previews, name + '.png') });
     };
+    // VS Code resizes the embedded editor on a later layout pass. Waiting for
+    // the outer page alone can leave a pointer click at the previous coordinates.
+    async function layout(width, stacked) {
+        await page.setViewportSize({ width, height: 1010 });
+        await frame.waitForFunction(
+            (stacked) => {
+                const main = document.querySelector('main').getBoundingClientRect();
+                const inspector = document.querySelector('aside').getBoundingClientRect();
+                return (
+                    matchMedia('(max-width:780px)').matches === stacked &&
+                    (stacked ? inspector.top > main.top + 10 : inspector.left > main.left + 10)
+                );
+            },
+            stacked,
+            { timeout: 10000 },
+        );
+    }
     const click = (sel) => frame.locator(sel).click({ timeout: 6000 });
     const details = () => frame.locator('#details').innerText();
     try {
@@ -139,7 +156,7 @@ async function run() {
         assert.equal(await frame.locator('.edge').count(), 9);
         assert.equal(await frame.locator('.edge.conditional').count(), 5);
         assert.ok(!fs.existsSync(path.join(root, 'imported')));
-        await page.setViewportSize({ width: 1420, height: 1010 });
+        await layout(1420, true);
         await click('[data-id=draft_reply]');
         assert.match(await details(), /Use only this policy/);
         await click('#fit');
@@ -212,7 +229,7 @@ async function run() {
         assert.match(await frame.locator('[data-id=draft_reply]').innerText(), /2 visits/i);
         await frame.getByLabel('Filter recorded calls').selectOption('model');
         assert.equal(await frame.locator('.call').count(), 2);
-        await page.setViewportSize({ width: 2020, height: 1010 });
+        await layout(2020, false);
         await click('[data-tab=state]');
         await click('.repo-mode[data-mode=changed]');
         await frame
@@ -227,7 +244,6 @@ async function run() {
         assert.match(await details(), /next_step/);
         await click('#back');
         assert.match(await details(), /State updates/i);
-        await page.setViewportSize({ width: 2020, height: 1010 });
         await click('[data-id=draft_reply]');
         await click('#fit');
         await shot('studio');
