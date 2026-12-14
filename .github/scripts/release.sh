@@ -28,7 +28,9 @@ else
 2. Open a trusted Python folder and choose **TraceOtter: Create Offline Example**.
 3. Select **Support workflow** and follow the retry in **Routes**.
 
-**Project datasets** · Build YAML and JSON cases with reviewers. Name each suite run, pin its results, change a prompt or config and see which cases regressed, improved or returned different answers.
+**New in Test Lab** · Choose **Create data point** before the first run. Fill typed inputs, set an expected answer and save JSONL, YAML or JSON in your project’s datasets folder. Duplicate a case, add a batch by ID, review duplicate inputs and rerun flagged cases.
+
+[Install from Marketplace](https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio) · [Download the JSONL starter](https://github.com/$GITHUB_REPOSITORY/blob/$tag/examples/support.traceotter.jsonl)
 
 [Start a project dataset](https://unicolab.github.io/traceotter-vscode/datasets/) · [Get the offline YAML example](https://github.com/$GITHUB_REPOSITORY/blob/$tag/examples/support.traceotter.yaml)
 

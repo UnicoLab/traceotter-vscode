@@ -4,17 +4,18 @@ Run a support agent that gets its first answer wrong. In two visits you’ll see
 
 ## Install TraceOtter
 
-1. [Download traceotter.vsix](https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix) from the latest GitHub release.
-2. In desktop VS Code **1.90 or later**, open **Extensions**, select **… → Install from VSIX…**, and choose the file. Reload if VS Code asks.
-3. Open a folder you trust. TraceOtter needs a file-backed workspace and a Python **3.10+** interpreter. Python 3.12 is the tested starting point.
+1. In desktop VS Code **1.90 or later**, open **Extensions** and install [TraceOtter by UnicoLab](https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio). Reload if VS Code asks.
+2. Open a folder you trust. TraceOtter needs a file-backed workspace and a Python **3.10+** interpreter. Python 3.12 is the tested starting point.
 
-If the VS Code CLI is on your path, you can also install from the download directory.
+If the VS Code CLI is on your path, you can also install from a terminal.
 
 ```sh
-code --install-extension traceotter.vsix
+code --install-extension UnicoLab.agent-graph-studio
 ```
 
-Search Extensions for `@id:UnicoLab.agent-graph-studio` to verify the installation. The name in the list is **TraceOtter**. To update a VSIX install, install the newer file the same way.
+Search Extensions for `@id:UnicoLab.agent-graph-studio` to verify the installation. The name in the list is **TraceOtter**. For manual installation, [download the latest VSIX](https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix) and choose **Extensions → … → Install from VSIX…**.
+
+You can [create a data point](datasets.md#create-a-data-point) as soon as the agent preview opens. Authoring examples does not require invoking the agent.
 
 ## Prepare a Python environment
 

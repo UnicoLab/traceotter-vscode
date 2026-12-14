@@ -1,0 +1,2 @@
+{"id":"review-returns","name":"Review returns","input":{"question":"Can I return an unused item?"},"expected":{"topic":"returns"},"match":"subset","checks":{"mustVisit":"review","maxMs":10000},"notes":"Check the policy before answering.","_traceotter":{"version":1,"name":"Support contract"}}
+{"id":"delivery-handoff","name":"Delivery handoff","input":{"question":"Is my parcel delayed?"},"checks":{"field":"reply","contains":"specialist"}}

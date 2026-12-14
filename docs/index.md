@@ -20,7 +20,7 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 <div class="ot-actions" markdown="1">
 
 [Get started →](start.md){ .ot-primary }
-[Download VSIX](https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix){ .ot-secondary }
+[Install in VS Code](https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio){ .ot-secondary }
 
 </div>
 
@@ -44,7 +44,7 @@ Pin a good run, try another request and inspect the first changed visit. Save a 
 
 ## Measure a prompt change across a dataset
 
-Collect questions, example answers and retrieval requirements with your users. Save a YAML or JSON file in your project and compare a new run against a pinned suite. [Build a project dataset →](datasets.md)
+Choose **Test Lab → Create data point** to collect questions, expected answers and retrieval requirements before your first run. Save a JSONL, YAML or JSON file in your project and compare a new run against a pinned suite. [Build a project dataset →](datasets.md)
 
 [![Regression results for a two-case dataset](suite.png)](datasets.md)
 

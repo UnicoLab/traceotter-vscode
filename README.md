@@ -5,7 +5,8 @@
 <p align="center"><strong>Agent Graph Studio for LangGraph &amp; LangChain</strong><br>
 A visual debugger and regression test lab for Python agents in VS Code.</p>
 <p align="center">
-  <a href="https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix"><strong>⬇ Download VSIX</strong></a> &nbsp; · &nbsp;
+  <a href="https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio"><strong>Install in VS Code</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix">Download VSIX</a> &nbsp; · &nbsp;
   <a href="https://unicolab.github.io/traceotter-vscode/">Documentation</a> &nbsp; · &nbsp;
   <a href="https://unicolab.github.io/traceotter-vscode/#tour">16-second tour</a> &nbsp; · &nbsp;
   <a href="https://github.com/UnicoLab/traceotter-vscode/releases">Releases</a> &nbsp; · &nbsp;
@@ -24,7 +25,7 @@ Made for you with ♥ by [UnicoLab](https://unicolab.ai/) · [Apache 2.0](LICENS
 
 ## 🚀 Run your first trace
 
-1. **Install** the [latest VSIX](https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix) in desktop VS Code 1.90+ with **Extensions → … → Install from VSIX…**. You can also run `code --install-extension traceotter.vsix` in the download folder.
+1. **Install [TraceOtter](https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio)** in desktop VS Code 1.90+ or run `code --install-extension UnicoLab.agent-graph-studio`. For a manual installation, [download the VSIX](https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix).
 2. **Open a trusted Python folder.** Select Python 3.10+ with **Python: Select Interpreter** or set `agentGraph.pythonPath`. For the examples, run `python -m pip install langgraph langchain` in that environment. [Start with an empty folder →](docs/start.md)
 3. **Open the Command Palette** with Ctrl+Shift+P or ⇧⌘P. Choose **TraceOtter: Create Offline Example → Support workflow**. Save the file, select **Run**, and accept the suggested input.
 4. **Select `draft_reply`** and compare visits **#1** and **#2**. The second answer includes “30 days”. Open **Routes** to see how `review` sent the first draft back.
@@ -33,6 +34,17 @@ The nine examples use local fixtures and scripted responses. You don’t need an
 
 > **Before running your code** · Source preview reads the editor buffer without importing your project. **Load** executes imports and factories. **Run**, **Debug** and **Resume** can call real services, incur costs or change data. Use a test environment and [review what gets captured](docs/privacy.md).
 
+## ✨ Create a data point before the first run
+
+Open **Test Lab → Create data point**. Enter a real user question, specify what a good response should contain and choose a storage format. TraceOtter creates the `datasets/` folder in your project on the first save.
+
+| **1 · Input** | **2 · Expected output** | **3 · Storage** |
+| --- | --- | --- |
+| [![Guided input fields for a return request](docs/point-input.png)](docs/point-input.png) | [![Check the returned topic, route and time budget](docs/point-expected.png)](docs/point-expected.png) | [![Preview the JSONL file path and add another example](docs/point-save.png)](docs/point-save.png) |
+| Use typed fields or JSON. | Match selected fields, exact values or a phrase. | Save JSONL, YAML or JSON, or keep it in the panel. |
+
+[Follow the guide](docs/datasets.md#create-a-data-point) · [Get the two-case JSONL example](examples/support.traceotter.jsonl) · [Import another batch](docs/datasets.md#add-a-batch-without-losing-your-work)
+
 ## 📚 Build a test dataset with your users
 
 Collect the questions your users ask, the answers they would accept and the documents the agent should cite. Open **Test Lab → Dataset → Try support dataset** to start with [two offline cases](examples/support.traceotter.yaml). Label the first run, pin the suite, change a prompt or runnable config and rerun. TraceOtter matches results by case ID.
@@ -40,7 +52,7 @@ Collect the questions your users ask, the answers they would accept and the docu
 | **Review examples together** | **Check the impact of a change** |
 | --- | --- |
 | [![YAML questions, expectations and reviewer notes in the dataset editor](docs/dataset.png)](docs/dataset.png) | [![Two named suites show a regression and changed answer fields](docs/suite.png)](docs/suite.png) |
-| Save YAML or JSON in your project. Reopen up to 200 cases, including examples prepared by other tools. | Track pass rates, time, regressions, fixes and changed answers. Accept a new expectation only after review. |
+| Save JSONL, YAML or JSON in your project. Reopen up to 200 cases, including examples prepared by other tools. | Track pass rates, time, regressions, fixes and changed answers. Accept a new expectation only after review. |
 
 [Build your first evaluation dataset →](docs/datasets.md) · [Check a retrieval example →](docs/datasets.md#include-retrieval-evidence)
 
