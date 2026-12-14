@@ -535,6 +535,7 @@ export function inspect(s, actions, preserve = false) {
     out.replaceChildren();
     if (s.tab === 'architecture') projectDetails(out, s.project, actions);
     else if (s.tab === 'trace') traceDetails(out, s, actions);
+    else if (s.tab === 'tests') s.lab.render(out);
     else if (s.tab === 'rag') retrieval(out, s, actions);
     else if (s.tab === 'routes') routes(out, s, actions);
     else if (s.tab === 'resources') resources(out, s, actions);

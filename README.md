@@ -3,15 +3,19 @@
 </p>
 <h1 align="center">TraceOtter</h1>
 <p align="center"><strong>Agent Graph Studio for LangGraph &amp; LangChain</strong><br>
-A visual debugger for Python agents, right inside VS Code.</p>
+A visual debugger and regression test lab for Python agents in VS Code.</p>
 <p align="center">
   <a href="https://github.com/UnicoLab/traceotter-vscode/releases/latest/download/traceotter.vsix"><strong>⬇ Download VSIX</strong></a> &nbsp; · &nbsp;
   <a href="https://unicolab.github.io/traceotter-vscode/">Documentation</a> &nbsp; · &nbsp;
   <a href="https://unicolab.github.io/traceotter-vscode/#tour">16-second tour</a> &nbsp; · &nbsp;
-  <a href="https://github.com/UnicoLab/traceotter-vscode/releases">Releases</a>
+  <a href="https://github.com/UnicoLab/traceotter-vscode/releases">Releases</a> &nbsp; · &nbsp;
+  <a href="https://github.com/UnicoLab/traceotter-vscode/issues/new/choose">Open an issue</a> &nbsp; · &nbsp;
+  <a href="https://github.com/UnicoLab/traceotter-vscode/blob/main/CONTRIBUTING.md">Contribute</a>
 </p>
 
-Why did the agent retry? Did the right document reach the prompt? Which tool handed the conversation to billing? **Open a Python file, follow a run, and click the step that surprised you.** TraceOtter shows the graph beside your code, including loops, branch decisions, prompts and state changes.
+**Open a Python agent, follow its decisions and turn a surprising run into a regression test.** TraceOtter draws the graph beside your code. Click a node to inspect state, prompts, retrieved documents and tool calls, or jump straight to its Python implementation.
+
+Made for you with ♥ by [UnicoLab](https://unicolab.ai/) · [Apache 2.0](LICENSE) · [Contributions welcome](CONTRIBUTING.md)
 
 | 🔀 **Follow a retry** | 🔎 **Check a retrieval** |
 | --- | --- |
@@ -29,7 +33,20 @@ The nine examples use local fixtures and scripted responses. You don’t need an
 
 > **Before running your code** · Source preview reads the editor buffer without importing your project. **Load** executes imports and factories. **Run**, **Debug** and **Resume** can call real services, incur costs or change data. Use a test environment and [review what gets captured](docs/privacy.md).
 
-## 🧪 Test a structured request
+## 🧪 Test Lab · Catch a change before it ships
+
+In **Trace**, choose **Pin baseline** after running the support example. Run it again with `{"question":"Help with a delivery"}` and select **Compare runs**. The first step changes the topic. The second takes a different route.
+
+| **Where did the runs diverge?** | **Which behavior should stay stable?** |
+| --- | --- |
+| [![Changed graph nodes and the first route split at visit two](docs/compare.png)](docs/compare.png) | [![A passing return request and a delivery case that unexpectedly escalates](docs/lab.png)](docs/lab.png) |
+| Inspect changed fields, model inputs, tools, ranked documents and timing. | Save requests, check output fields, set limits and find unvisited nodes. |
+
+**Save case** keeps the request in the open panel. Require a visit, forbid an escalation, set millisecond and token limits or require a document in the top K. **Run suite** asks before invoking your agent again. **Report** previews a metrics-only Markdown table with numbered cases.
+
+[Try the two-case walkthrough →](docs/experiments.md) · [Guard a RAG result →](docs/experiments.md#guard-a-retrieval-result) · [Understand what stays local →](docs/privacy.md)
+
+## 🧩 Test a structured request
 
 Choose **TraceOtter: Create Offline Example → Typed trail search**. Search for `lighthouse` on the `coast` with a four-hour limit. Expect one result. When two trails come back, expand `matches` to see why. Choose **Edit & rerun** and shorten the walk to two hours.
 
@@ -49,7 +66,7 @@ Open a Python agent in a trusted folder. **Automatic preview is on by default.**
 | [![Clickable package and pipeline dependencies](docs/architecture.png)](docs/architecture.png) | [![A hosted agent with a conditional call and an awaited function](docs/calls.png)](docs/calls.png) |
 | Follow a pipeline to its agent, contracts and helper modules. | Select a function, add a breakpoint and start your usual host debugger. |
 
-TraceOtter recognizes class builders, typed graph methods, Agentomatic and Agents Hub packages. Hosted handlers such as `execute(ctx)` get an inferred call graph. [See how detection, execution and breakpoints work →](docs/architecture.md)
+TraceOtter recognizes class builders, typed graph methods, async transform adapters and supported SDK packages. Hosted handlers such as `execute(ctx)` get an inferred call graph. [See how detection, execution and breakpoints work →](docs/architecture.md)
 
 ## 📦 Follow the packaged service
 
@@ -100,6 +117,8 @@ Switch from **Retrieval** to **Rerank**. The `returns:1` chunk moves from third 
 
 ## 🛠️ Develop and contribute
 
+**Found an agent pattern we missed?** [Open an issue](https://github.com/UnicoLab/traceotter-vscode/issues/new/choose) with a small synthetic example, improve a guide, or [send a pull request](CONTRIBUTING.md). Every change to `main` goes through a pull request, automated checks and administrator review. [Report vulnerabilities privately](SECURITY.md).
+
 TraceOtter uses the workspace interpreter and detects available runnable methods and callback fields. The [compatibility checks](https://github.com/UnicoLab/traceotter-vscode/actions/workflows/release.yml) exercise current, legacy and multi-agent environments. Dynamic code can expose fewer details. See [tested versions and limitations](docs/development.md).
 
 ```sh
@@ -115,5 +134,9 @@ npm run test:host
 Press **F5** for the development host or run **`npm run docs:dev`** for local documentation. Each successful push to `main` builds and tests the VSIX, publishes a [GitHub release](https://github.com/UnicoLab/traceotter-vscode/releases) and deploys the guide. [Marketplace configuration →](docs/releases.md)
 
 The extension ID is `UnicoLab.agent-graph-studio` so existing installations keep their settings and upgrade path. The extension runs independently of FlowyML.
+
+## 🤝 License and credit
+
+TraceOtter is open source under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). You can use, modify and distribute it commercially under the license terms. Keep the applicable notices and mark modified files when redistributing. We appreciate a link back to [UnicoLab](https://unicolab.ai/). [Read about commercial use and attribution](docs/contribute.md#commercial-use-and-credit).
 
 [Commands and settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md) · [Report an issue](https://github.com/UnicoLab/traceotter-vscode/issues) · [Apache 2.0](LICENSE) · [Credits](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES)

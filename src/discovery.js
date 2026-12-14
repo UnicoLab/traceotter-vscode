@@ -24,11 +24,11 @@ function detect(source) {
         (s) => ' '.repeat(s.length),
     );
     const decl =
-        /\b(?:StateGraph|MessageGraph|GraphBuilder|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|RunnableLambda|new_graph)\s*\(|@\s*(?:\w+\.)?entrypoint\b|\bclass\s+\w+\s*\(\s*(?:\w+\.)*(?:BaseGraphAgent|GraphAgent|LangGraphAgent|ModelAgent|GapAgent|AgentExecutor)\b|\bclass\s+\w+Agent(?:Executor)?\s*[(:][\s\S]{0,3000}?\bdef\s+(?:run|execute|handle|invoke|ainvoke|__call__)\s*\(|\b\w+\s*=\s*\w+Agent\s*\(|\bdef\s+(?:build_graph|create_graph)\s*\([^)]*\)[^:]*:[\s\S]{0,800}?\.\s*add_node\b/.exec(
+        /\b(?:StateGraph|MessageGraph|GraphBuilder|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|RunnableLambda|new_graph)\s*\(|@\s*(?:\w+\.)?entrypoint\b|\bclass\s+\w+\s*\(\s*(?:\w+\.)*(?:\w*Agent|AgentExecutor)\b|\bclass\s+\w+Agent(?:Executor)?\s*[(:][\s\S]{0,3000}?\bdef\s+(?:run|execute|handle|invoke|ainvoke|__call__)\s*\(|\b\w+\s*=\s*\w+Agent\s*\(|\bdef\s+(?:build_graph|create_graph)\s*\([^)]*\)[^:]*:[\s\S]{0,800}?\.\s*add_node\b/.exec(
             code,
         );
     const imported =
-        /^[ \t]*(?:from\s+|import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*)((?:langgraph|langchain|deepagents)(?:_\w+)?|agentomatic|agents_hub)\b/m.exec(
+        /^[ \t]*(?:from\s+|import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*)((?:langgraph|langchain|deepagents)(?:_\w+)?)\b/m.exec(
             code,
         );
     if (!decl && !imported) return undefined;

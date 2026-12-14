@@ -28,12 +28,14 @@ else
 2. Open a trusted Python folder and choose **TraceOtter: Create Offline Example**.
 3. Select **Support workflow** and follow the retry in **Routes**.
 
-[Follow a packaged agent](https://unicolab.github.io/traceotter-vscode/deployment/) · [Test a Pydantic request](https://unicolab.github.io/traceotter-vscode/testing/) · [Installation guide](https://unicolab.github.io/traceotter-vscode/start/) · [Video tour](https://unicolab.github.io/traceotter-vscode/#tour) · [Verification and updates](https://unicolab.github.io/traceotter-vscode/releases/)
+**Test Lab** · Pin a baseline, change the request and compare the visits, retrieved documents and output fields. Save local regression cases, check latency and token budgets, and copy a metrics-only report.
+
+[Try Test Lab](https://unicolab.github.io/traceotter-vscode/experiments/) · [Contribute](https://github.com/$GITHUB_REPOSITORY/blob/main/CONTRIBUTING.md) · [Follow a packaged agent](https://unicolab.github.io/traceotter-vscode/deployment/) · [Test a Pydantic request](https://unicolab.github.io/traceotter-vscode/testing/) · [Installation guide](https://unicolab.github.io/traceotter-vscode/start/) · [Video tour](https://unicolab.github.io/traceotter-vscode/#tour) · [Verification and updates](https://unicolab.github.io/traceotter-vscode/releases/)
 
 Built from $GITHUB_SHA. The attached SHA256SUMS covers the VSIX tested in an isolated VS Code profile.
 EOF
   gh release create "$tag" --draft --target "$GITHUB_SHA" --title "TraceOtter $VERSION" \
-    --notes-file dist/notes.md --generate-notes
+    --notes-file dist/notes.md
 fi
 gh release upload "$tag" dist/traceotter.vsix dist/SHA256SUMS --clobber
 gh release edit "$tag" --draft=false --latest

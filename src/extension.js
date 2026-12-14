@@ -363,11 +363,11 @@ class Studio {
         if (source?.member)
             Object.assign(request, { member: source.member, static: source.static, target: source.target });
         if (
-            source?.host === 'Agents Hub' &&
+            source?.provider &&
             path.basename(this.uri.fsPath) === 'agent.py' &&
             fs.existsSync(path.join(path.dirname(this.uri.fsPath), 'pyproject.toml'))
         )
-            request.adapter = 'agents_hub';
+            Object.assign(request, { adapter: 'package', provider: source.provider });
         this.automatic = false;
         request.envNames = [...new Set((this.result?.resources || []).flatMap((r) => r.env))];
         this.allocations = [];

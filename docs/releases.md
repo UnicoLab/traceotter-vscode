@@ -28,8 +28,10 @@ Expect `OK` or `True`. Install with **Extensions → … → Install from VSIX�
 
 ## How a push becomes a release
 
-1. Branch pushes and pull requests run the JavaScript and Python suites, isolated compatibility environments and a strict documentation build.
-2. CI stamps a build version, packages the extension and checks both manifests, runtime files and screenshot links. A clean VS Code profile runs the packaged extension with the offline agents.
+All changes to `main` arrive by pull request. Required checks cover the three compatibility lanes, documentation and the packaged VS Code host. An administrator reviews and merges through the PR. Direct pushes, branch deletion and force pushes are blocked. [Contribute a change](contribute.md).
+
+1. Pull requests and pushes to `main` run the JavaScript and Python suites, isolated compatibility environments and a strict documentation build.
+2. CI stamps a build version, packages the extension and checks both manifests, the exact file list, license notices, screenshot links and the packaged Marketplace icon. The transparent 512 × 512 PNG must fit the 1,024 KiB upload limit. A clean VS Code profile runs the packaged extension with the offline agents.
 3. On `main`, after those jobs pass, the release job verifies the checksum and prepares a draft with both assets. It publishes only after the upload finishes. Only this job needs repository contents write access.
 4. The Pages job deploys the tested site. An enabled Marketplace job downloads and verifies the public VSIX before publishing. These jobs run independently after the GitHub release.
 

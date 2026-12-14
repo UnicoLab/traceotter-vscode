@@ -1,0 +1,27 @@
+name: Suggest an improvement
+description: Show us where a debugging workflow could work better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: This is a public discussion. Use synthetic data and leave out confidential details.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to understand or debug?
+      description: Describe the step where you need more information.
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What would a helpful result look like?
+      description: A small example, expected graph or proposed interaction is welcome.
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Interested in contributing?
+      options:
+        - label: I'd like to help test or implement this change.

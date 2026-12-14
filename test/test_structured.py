@@ -130,7 +130,7 @@ class StructuredTests(unittest.TestCase):
 
     def test_untyped_dictionary_adapter_and_optional_keys(self):
         graph = analyze("""
-            from agentomatic import BaseGraphAgent
+            from demo_sdk import BaseGraphAgent
             class State:
                 name:str
             class A(BaseGraphAgent[State]):

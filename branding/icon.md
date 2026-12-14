@@ -1,6 +1,6 @@
 # TraceOtter icon
 
-The built-in imagegen tool generated the transparent PNG used for the VS Code package and webview. The original asset is in `media/icon.png`.
+The built-in imagegen tool generated the transparent PNG used for the VS Code package and webview. The master is in `branding/traceotter-original.png` and is excluded from the VSIX. The extension, site and webview use `media/icon.png`, a transparent 512 × 512 export. `npm run verify:vsix` checks the packaged file for a square PNG of at least 128 px within the Marketplace size limit.
 
 ## Generation prompt
 

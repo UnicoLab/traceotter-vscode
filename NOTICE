@@ -1,5 +1,13 @@
 TraceOtter (formerly Agent Graph Studio)
+Copyright 2026 UnicoLab and the TraceOtter contributors
+
+Created by UnicoLab. https://unicolab.ai/
+https://github.com/UnicoLab/traceotter-vscode
+
 Includes portions adapted from FlowyML Studio for VS Code, Copyright 2024 UnicoLab.ai,
 distributed under the Apache License, Version 2.0. The Python interpreter resolver,
 webview loading pattern, icons and VS Code host test launcher were adapted for this extension.
+Portions Copyright (c) Microsoft Corporation.
+Portions Copyright 2017 Google Inc.
+
 See THIRD_PARTY_NOTICES for the graph layout dependencies.

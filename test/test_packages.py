@@ -30,7 +30,7 @@ class PackageTests(unittest.TestCase):
 
     def test_graph_class_and_streaming_wrapper(self):
         result = analyze("""
-            from agentomatic import BaseGraphAgent as Base
+            from demo_sdk import BaseGraphAgent as Base
             class Frame:
                 text: str
                 count: int
@@ -62,7 +62,7 @@ class PackageTests(unittest.TestCase):
 
     def test_typed_agent_and_chain_without_sdk(self):
         result = analyze("""
-            from agents_hub import GraphAgent, chain
+            from demo_sdk import GraphAgent, chain
             class Input:
                 text: str
             class Result:
@@ -76,7 +76,7 @@ class PackageTests(unittest.TestCase):
                 example_input = {"token": "private"}
         """)
         first, composed = result["graphs"]
-        self.assertEqual(first["host"], "Agents Hub")
+        self.assertNotIn("provider", first)
         self.assertEqual(first["sample"], {"text": "two words"})
         self.assertEqual(first["nodes"][1]["writes"], ["count"])
         self.assertEqual(first["inputs"]["required"], ["text"])
@@ -85,6 +85,25 @@ class PackageTests(unittest.TestCase):
             [n["id"] for n in composed["nodes"]],
             ["__start__", "First", "Words", "__end__"],
         )
+
+    def test_sdk_source_loader_needs_matching_manifest_and_base(self):
+        entry = self.file(
+            "tool/agent.py",
+            """
+            from demo_sdk import GraphAgent
+            class Words(GraphAgent[dict, dict]):
+                def graph(self, request: dict) -> dict:
+                    return {"count": 1}
+        """,
+        )
+        for sdk in ("different", "demo_sdk"):
+            self.file(
+                "tool/pyproject.toml", f'[build-system]\nbuild-backend = "{sdk}_build"'
+            )
+            (graph,) = preview(self.request(entry))["graphs"]
+            self.assertEqual(
+                graph.get("provider"), "demo_sdk" if sdk == "demo_sdk" else None
+            )
 
     def test_method_branch_and_inherited_contract(self):
         (graph,) = analyze("""

@@ -64,3 +64,7 @@ Judgments are binary. A duplicate ID gets credit once. The optional `answer` str
 Run with `{"question":"unicorns"}`. **Routes** should take `empty` to `ask_for_details`. Look for the empty retrieval warning. There is no rerank or model step on that path.
 
 For your own pipeline, propagate stable chunk IDs through preprocessing and ranking. TraceOtter recognizes retriever callbacks, named document lists, chunk outputs and document/score pairs. If a custom driver hides a stage, [emit a document event](connections.md#custom-events).
+
+## Check a result on every test run
+
+In **Test Lab**, save a completed case and choose a reference from the last retrieval or reranking stage. Set the top K cutoff and rerun the case alongside your other requests. [Follow the ranked-document walkthrough](experiments.md#guard-a-retrieval-result).

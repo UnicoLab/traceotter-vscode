@@ -112,9 +112,9 @@ class DeploymentTests(unittest.TestCase):
             """
             oidc:
               issuer: confidential-url
-            proxy_services:
+            proxy_media:
               base_url: hidden-service
-            proxy_agents:
+            proxy_queue:
               base_url: hidden-agent
             callbacks:
               private_key: do-not-display
@@ -135,7 +135,7 @@ class DeploymentTests(unittest.TestCase):
             auth = Authentication(registry, TokenInspector())
             client = ModelAuthManager(settings)
             agent = DeskAgent(client)
-            queue = EventQueue(timeout=settings.proxy_agents.timeout)
+            queue = EventQueue(timeout=settings.proxy_queue.timeout)
             handler = RequestHandler(auth=auth,agent=agent,queue=queue,db=RedisClient())
             app = FastAPI()
             app.include_router(build_routes(handler))
@@ -158,8 +158,8 @@ class DeploymentTests(unittest.TestCase):
             <= edges
         )
         proxies = {i["title"]: i["detail"] for i in d["items"] if i["group"] == "proxy"}
-        self.assertIn("timeout", proxies["proxy_agents"])
-        self.assertIn("Declared only", proxies["proxy_services"])
+        self.assertIn("timeout", proxies["proxy_queue"])
+        self.assertIn("Declared only", proxies["proxy_media"])
         r = preview(
             dict(root=str(self.root), path=str(entry), source=entry.read_text())
         )

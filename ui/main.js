@@ -1,4 +1,5 @@
 import { get, key, endpoint, duration, el, button } from './common';
+import { Lab } from './testLab';
 import { cases } from './editor';
 import { enrich, neighborhood } from './model.cjs';
 import { focusProject, viewProject } from './architecture';
@@ -145,6 +146,7 @@ const actions = {
     clear() {
         clear();
         tests.reset();
+        s.lab.reset();
         submitted = null;
         get('payload')
             .querySelectorAll('input,textarea')
@@ -154,6 +156,33 @@ const actions = {
         update();
     },
 };
+
+s.lab = new Lab(
+    s,
+    actions,
+    (c) => {
+        // Never send assertions, names, prior results or baselines to the worker.
+        submitted = {
+            target: c.target,
+            input: c.input,
+            config: c.config,
+            schema: c.schema,
+            expectation: c.expectation,
+        };
+        send('execute', {
+            action: 'run',
+            target: c.target,
+            input: c.input,
+            config: c.config,
+            interactive: false,
+            profile: false,
+        });
+    },
+    (c) => {
+        tests.restore(c);
+        configure('run', undefined, c.target);
+    },
+);
 
 function notice(text = '', error = false) {
     get('notice').hidden = !text;
@@ -186,6 +215,7 @@ function title() {
 function clear() {
     stopReplay();
     s.test = null;
+    s.lab.current = s.lab.diff = null;
     s.paused = null;
     s.follow = true;
     s.fieldQuery = '';
@@ -266,6 +296,8 @@ function update(preserve = false) {
     get('rag-count').textContent = s.batches.length;
     get('replay').disabled = !!s.busy || !s.calls.length;
     canvas.highlight(s.selected, s.field, s.projected, seen, s.replaying ? s.selected : null, !!s.paused);
+    const changes = s.tab === 'tests' ? s.lab.changes : null;
+    for (const [id, { card }] of canvas.cards) card.classList.toggle('lab-changed', !!changes?.has(id));
     drawVisits(onTeam);
     get('badge').textContent = s.calls.length;
     get('badge').hidden = !s.calls.length;
@@ -405,7 +437,7 @@ get('target').onchange = () => {
 function configure(action, baseline, previous) {
     if (action === 'architecture') return tab('architecture');
     if (s.tab === 'architecture') tab('node');
-    if (s.busy || get('configure').open) return;
+    if (s.busy || s.lab.batch || get('configure').open || get('lab-dialog').open) return;
     configured = action;
     const label = { load: 'Load runtime graph', run: 'Run agent', debug: 'Debug agent' }[action];
     get('action-title').textContent = label;
@@ -421,7 +453,7 @@ function configure(action, baseline, previous) {
         (s.graph?.sourceOnly
             ? 'The host supplies the execution context. Choose a separate runnable or a zero-argument test factory here. '
             : '') +
-        (s.graph?.host === 'Agents Hub' ? 'Uses the package SDK’s local model and service bindings. ' : '') +
+        (s.graph?.provider ? 'Uses the package SDK’s local model and service bindings. ' : '') +
         (s.graph?.requiresArgs
             ? 'This factory takes arguments. Choose a runnable or a zero-argument wrapper. '
             : '') +
@@ -462,6 +494,8 @@ function busy(action) {
 function handle(m) {
     switch (m.type) {
         case 'preview': {
+            // Keep the cases and pin across edits. Old verdicts no longer describe the saved sources.
+            for (const c of s.lab.library) c.result = null;
             if (s.tab !== 'architecture') s.project = null;
             notice();
             s.sources = m.graphs;
@@ -556,9 +590,13 @@ function handle(m) {
             notice();
             clear();
             if (m.action !== 'load') {
-                s.test = { expectation: submitted?.expectation, schema: submitted?.schema };
+                s.test = {
+                    request: submitted,
+                    expectation: submitted?.expectation,
+                    schema: submitted?.schema,
+                };
                 s.lastAction = m.action;
-                tab('trace');
+                tab(s.lab.batch ? 'tests' : 'trace');
             }
             submitted = null;
             update();
@@ -568,7 +606,7 @@ function handle(m) {
             const graph = enrich(m.graph, source);
             get('scope').value = key(graph);
             show(graph, false);
-            if (s.busy === 'run' || s.busy === 'debug') tab('trace');
+            if (s.busy === 'run' || s.busy === 'debug') tab(s.lab.batch ? 'tests' : 'trace');
             break;
         }
         case 'interrupt':
@@ -642,7 +680,10 @@ function handle(m) {
                         c.error = 'Interrupted';
                         c.duration = 0;
                     }
-                tab('trace');
+                tab(s.lab.batch ? 'tests' : 'trace');
+            } else {
+                submitted = null;
+                s.lab.rejected();
             }
             notice(m.message.split('\n')[0], true);
             break;
@@ -650,6 +691,7 @@ function handle(m) {
             get('resume').close();
             s.paused = null;
             busy(false);
+            s.lab.finish();
             update(true);
             break;
     }
@@ -682,7 +724,10 @@ get('judgments').onsubmit = (e) => {
         get('ref-error').textContent = error.message;
     }
 };
-get('stop').onclick = () => send('stop');
+get('stop').onclick = () => {
+    if (s.lab.batch) s.lab.batch.stopped = true;
+    send('stop');
+};
 get('refresh').onclick = get('retry-preview').onclick = () => send('refresh');
 get('pick-agent').onclick = () => send('pickAgent');
 get('neighbor').onclick = () => send('neighbor');
@@ -705,7 +750,7 @@ get('request').onsubmit = (e) => {
         const config = JSON.parse(get('config').value);
         if (!config || Array.isArray(config) || typeof config !== 'object' || 'callbacks' in config)
             throw Error('Use a JSON object for config, without callbacks.');
-        submitted = configured === 'load' ? null : tests.collect(target);
+        submitted = configured === 'load' ? null : { ...tests.collect(target), target, config };
         send('execute', {
             action: configured,
             target,

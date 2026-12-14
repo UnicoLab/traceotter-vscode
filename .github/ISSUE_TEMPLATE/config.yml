@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/UnicoLab/traceotter-vscode/security/advisories/new
+    about: Keep potential vulnerabilities out of public issues.
+  - name: Read the quickstart and troubleshooting guide
+    url: https://unicolab.github.io/traceotter-vscode/troubleshooting/
+    about: Resolve common preview, interpreter and runtime problems.
