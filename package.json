@@ -1,0 +1,138 @@
+{
+  "name": "agent-graph-studio",
+  "displayName": "Agent Graph Studio",
+  "description": "Visualize, run and debug Python LangGraph agents and LangChain runnables. Inspect state, prompts, tools and execution traces.",
+  "version": "0.1.0",
+  "publisher": "UnicoLab",
+  "license": "Apache-2.0",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Debuggers",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "python",
+    "langgraph",
+    "langchain",
+    "agent",
+    "trace"
+  ],
+  "main": "./src/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Analyzing a Python file uses the workspace interpreter. Loading and running agents executes project code."
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentGraph.open",
+        "title": "Show Agent Graph",
+        "category": "Agent Graph Studio",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "agentGraph.pick",
+        "title": "Open Agent from Workspace",
+        "category": "Agent Graph Studio",
+        "icon": "$(search)"
+      },
+      {
+        "command": "agentGraph.example",
+        "title": "Create Offline Example",
+        "category": "Agent Graph Studio",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "agentGraph.load",
+        "title": "Load Runtime Graph",
+        "category": "Agent Graph Studio",
+        "icon": "$(inspect)"
+      },
+      {
+        "command": "agentGraph.run",
+        "title": "Run with Trace",
+        "category": "Agent Graph Studio",
+        "icon": "$(play)"
+      },
+      {
+        "command": "agentGraph.debug",
+        "title": "Debug with Breakpoints",
+        "category": "Agent Graph Studio",
+        "icon": "$(debug-alt)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "agentGraph.open",
+          "when": "resourceExtname == .py && agentGraph.detected",
+          "group": "navigation@6"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "agentGraph.open",
+          "when": "resourceExtname == .py",
+          "group": "navigation@8"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Agent Graph Studio",
+      "properties": {
+        "agentGraph.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Python executable. Defaults to the selected Python environment, then .venv, then Python on PATH. Supports ${workspaceFolder}."
+        },
+        "agentGraph.autoShowGraph": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Open a live graph beside recognized Python files automatically."
+        },
+        "agentGraph.timeoutSeconds": {
+          "type": "integer",
+          "default": 180,
+          "minimum": 1,
+          "maximum": 3600,
+          "scope": "resource",
+          "description": "Time limit for loading or running an agent outside the debugger."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild ui/main.js --bundle --platform=browser --target=chrome120 --outfile=media/app.js --minify",
+    "vscode:prepublish": "npm run build",
+    "prepackage": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\"",
+    "package": "vsce package --allow-missing-repository --no-rewrite-relative-links --no-dependencies --out dist/agent-graph-studio.vsix",
+    "test": "node --test test/*.test.js && node test/python-tests.js",
+    "test:host": "node test/launch-host.js",
+    "format": "prettier --write src ui test/*.js media/studio.css media/studio.html"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "3.1.5",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "^0.27.0",
+    "playwright-core": "^1.65.2",
+    "prettier": "^3.10.3"
+  }
+}

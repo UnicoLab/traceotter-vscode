@@ -1,0 +1,9 @@
+{
+  "dependencies": [
+    "."
+  ],
+  "graphs": {
+    "Support workflow": "./support.py:agent",
+    "Order lookup": "./tool_agent.py:agent"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vscode-test/
+media/app.js
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.ruff_cache/

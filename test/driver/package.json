@@ -1,0 +1,8 @@
+{
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "name": "agent-graph-test-driver",
+  "publisher": "agent-graph-tests",
+  "version": "0.0.1"
+}

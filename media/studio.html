@@ -1,0 +1,128 @@
+<header>
+    <div class="identity">
+        <div class="logo">
+            <svg class="icon"><use href="#i-graph" /></svg>
+        </div>
+        <div class="identity-copy">
+            <h1 id="file">Agent Graph Studio</h1>
+            <p id="subtitle">Reading Python source…</p>
+        </div>
+    </div>
+    <div class="actions">
+        <button id="refresh" title="Refresh source preview" aria-label="Refresh source preview">
+            <svg class="icon"><use href="#i-refresh" /></svg>
+        </button>
+        <button id="load" title="Load runtime graph" aria-label="Load runtime graph">
+            <svg class="icon"><use href="#i-load" /></svg><span>Load</span>
+        </button>
+        <button id="debug" title="Debug with Python breakpoints" aria-label="Debug agent">
+            <svg class="icon"><use href="#i-debug" /></svg><span>Debug</span>
+        </button>
+        <button class="primary" id="run">
+            <svg class="icon"><use href="#i-run" /></svg>Run
+        </button>
+        <button class="stop" id="stop" hidden>
+            <svg class="icon"><use href="#i-stop" /></svg>Stop
+        </button>
+    </div>
+</header>
+<div id="notice" role="alert" hidden>
+    <pre id="message"></pre>
+    <button aria-label="Dismiss" id="dismiss">
+        <svg class="icon"><use href="#i-close" /></svg>
+    </button>
+</div>
+<main>
+    <section id="workspace">
+        <div id="tools">
+            <select aria-label="Select graph" title="Select graph" id="scope" hidden></select>
+            <label id="searchbar"
+                ><svg class="icon"><use href="#i-search" /></svg
+                ><input
+                    id="find"
+                    placeholder="Find node or field"
+                    aria-label="Find node or field"
+                    type="search"
+                    spellcheck="false" /><span id="matches"></span
+            ></label>
+            <span class="spacer"></span>
+            <div class="control">
+                <button id="minus" aria-label="Zoom out">−</button
+                ><button id="zoom" title="Reset zoom">100%</button
+                ><button id="plus" aria-label="Zoom in">+</button>
+            </div>
+            <button id="fit" title="Fit graph" aria-label="Fit graph">
+                <svg class="icon"><use href="#i-fit" /></svg>
+            </button>
+            <button id="direction" title="Switch layout direction" aria-label="Switch layout direction">
+                <svg class="icon"><use href="#i-layout" /></svg>
+            </button>
+            <button id="fold" title="Toggle inspector" aria-label="Toggle inspector">
+                <svg class="icon"><use href="#i-fold" /></svg>
+            </button>
+        </div>
+        <div id="canvas" aria-label="Agent graph">
+            <div id="stage"></div>
+            <div id="empty" hidden>
+                <svg class="icon"><use href="#i-graph" /></svg>
+                <h2>No graph found in source</h2>
+                <p>
+                    Choose Load and enter a runnable variable or zero-argument factory to inspect a dynamic
+                    graph.
+                </p>
+            </div>
+            <div id="legend"><span class="solid"></span>Direct<span class="dash"></span>Conditional</div>
+            <div id="counts"></div>
+        </div>
+        <div id="playback" hidden>
+            <button id="back" title="Previous call" aria-label="Previous call">
+                <svg class="icon"><use href="#i-left" /></svg>
+            </button>
+            <button id="next" title="Next call" aria-label="Next call">
+                <svg class="icon"><use href="#i-right" /></svg>
+            </button>
+            <input type="range" min="0" max="0" value="0" id="scrub" aria-label="Recorded call" />
+            <button id="result">Result</button>
+        </div>
+    </section>
+    <aside>
+        <nav aria-label="Inspector">
+            <button data-tab="node" aria-pressed="true">Node</button>
+            <button data-tab="state">State</button>
+            <button data-tab="prompts">Prompts</button>
+            <button data-tab="trace">Trace<span id="badge" hidden></span></button>
+        </nav>
+        <div id="details"></div>
+    </aside>
+</main>
+<dialog id="configure">
+    <form id="request">
+        <div class="row">
+            <h2 id="action-title"></h2>
+            <button type="button" aria-label="Close" id="close">
+                <svg class="icon"><use href="#i-close" /></svg>
+            </button>
+        </div>
+        <label
+            >Python target<input
+                autocomplete="off"
+                id="target"
+                placeholder="agent or build()"
+                required
+                spellcheck="false"
+        /></label>
+        <p class="hint">Use a module variable or a zero-argument factory ending in ().</p>
+        <label id="payload">Input · JSON<textarea id="input" rows="5" spellcheck="false">{}</textarea></label>
+        <details id="config-section">
+            <summary>Runnable config · JSON</summary>
+            <textarea aria-label="Runnable config" id="config" rows="4" spellcheck="false">{}</textarea>
+        </details>
+        <p class="hint" id="interpreter"></p>
+        <p class="caution" id="caution"></p>
+        <p id="invalid" role="alert" hidden></p>
+        <div class="actions">
+            <button type="button" id="cancel">Cancel</button
+            ><button class="primary" type="submit" id="confirm"></button>
+        </div>
+    </form>
+</dialog>

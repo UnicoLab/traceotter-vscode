@@ -1,0 +1,320 @@
+import { el, button, icon, glyph, duration, get, pretty, endpoint } from './common';
+import { changedFields, traceFor } from './model.cjs';
+
+function row(...children) {
+    const r = el('div', 'row');
+    r.append(...children);
+    return r;
+}
+function heading(title, count) {
+    const label = el('h3', '', title);
+    if (count !== undefined) label.append(el('span', 'count', count));
+    return label;
+}
+function message(role, text) {
+    const block = el('article', 'message');
+    block.append(el('b', 'role', role), el('p', '', text));
+    return block;
+}
+function note(text) {
+    return el('p', 'hint', text);
+}
+function data(name, value, open = false) {
+    const d = el('details', 'json');
+    d.open = open;
+    d.append(el('summary', '', name), el('pre', '', pretty(value)));
+    return d;
+}
+function title(n) {
+    const mark = el('div', 'symbol ' + (n.kind === 'node' ? 'step' : n.kind));
+    mark.append(icon(glyph(n.kind)));
+    const copy = el('div', 'title');
+    copy.append(el('small', '', n.kind), el('h2', '', n.name));
+    return row(mark, copy);
+}
+function prompts(out, items) {
+    for (const p of items) out.append(message(p.role, p.text));
+}
+function modelMessages(out, call) {
+    const input = Array.isArray(call.input) ? call.input.flat() : [call.input];
+    for (const msg of input) {
+        if (typeof msg === 'string') out.append(message('prompt', msg));
+        else if (msg && 'content' in Object(msg))
+            out.append(
+                message(
+                    msg.type || msg.role || 'message',
+                    typeof msg.content === 'string' ? msg.content : pretty(msg.content),
+                ),
+            );
+    }
+    const generation = call.output?.generations?.[0]?.[0];
+    const usage = generation?.message?.usage_metadata || call.output?.llm_output?.token_usage;
+    if (generation?.text) out.append(message('response', generation.text));
+    if (generation?.message?.tool_calls?.length)
+        out.append(data('Tool calls', generation.message.tool_calls, true));
+    if (usage) out.append(data('Token usage', usage, true));
+}
+function nodeDetails(out, s, n, actions) {
+    if (!n) {
+        out.append(note('Choose a node to inspect its implementation and connections.'));
+        return;
+    }
+    const head = title(n);
+    if (Number.isInteger(n.line)) {
+        const link = button(
+            'L' + (n.line + 1),
+            () => actions.source({ id: n.sourceId || n.id }),
+            'link',
+            'code',
+        );
+        link.title = 'Go to source · ' + n.file;
+        head.append(link);
+    }
+    out.append(head);
+    if (n.id.includes(':')) out.append(note('Graph path · ' + n.id.split(':').join(' › ')));
+    if (n.description) out.append(el('p', 'description', n.description));
+    if (n.signature) out.append(el('code', 'signature', n.signature));
+    if (n.implementation && !n.signature && !endpoint(n))
+        out.append(el('code', 'signature', n.implementation));
+    if (n.model) out.append(note('Model · ' + n.model));
+    if (n.tools?.length) out.append(heading('Tools'), el('code', 'signature', n.tools.join(', ')));
+    const visits = traceFor(s.calls, n.id);
+    if (visits.length) {
+        out.append(heading('Recorded visits', visits.length));
+        const items = el('div', 'chips');
+        visits.forEach((v, i) =>
+            items.append(button('#' + (i + 1) + ' · ' + duration(v.duration), () => actions.call(v), 'chip')),
+        );
+        out.append(items);
+    }
+    for (const [name, fields] of [
+        ['Reads', n.reads],
+        ['Writes', n.writes],
+    ]) {
+        if (!fields?.length) continue;
+        out.append(heading(name));
+        const items = el('div', 'chips');
+        for (const field of fields) items.append(button(field, () => actions.field(field), 'chip'));
+        out.append(items);
+    }
+    if (n.prompts?.length) {
+        out.append(heading('Prompt templates', n.prompts.length));
+        prompts(out, n.prompts);
+    }
+    for (const [label, own, other] of [
+        ['Incoming', 'to', 'from'],
+        ['Outgoing', 'from', 'to'],
+    ]) {
+        const edges = s.graph.edges.filter((e) => e[own] === n.id);
+        if (!edges.length) continue;
+        out.append(heading(label, edges.length));
+        for (const edge of edges) {
+            const name = s.graph.nodes.find((x) => x.id === edge[other])?.name || edge[other];
+            const line = button(
+                name,
+                () => actions.select(edge[other], true),
+                'neighbor',
+                edge.conditional ? 'branch' : 'input',
+            );
+            if (edge.label) line.append(el('small', 'route-label', edge.label));
+            out.append(line);
+            if (edge.via || Number.isInteger(edge.line)) {
+                const link = button(
+                    edge.via || 'Line ' + (edge.line + 1),
+                    () => actions.source({ edge: edge.sourceIndex ?? s.graph.edges.indexOf(edge) }),
+                    'route-source',
+                );
+                link.title = 'Go to route in Python source';
+                if (Number.isInteger(edge.line) || edge.sourceIndex != null) out.append(link);
+            }
+        }
+    }
+    if (n.inputs) out.append(data('Input schema', n.inputs));
+    if (n.outputs) out.append(data('Output schema', n.outputs));
+    if (endpoint(n) && s.graph[n.kind + 's'])
+        out.append(data(n.name + ' schema', s.graph[n.kind + 's'], true));
+    if (!n.reads?.length && !n.writes?.length && !n.inputs && !endpoint(n) && !visits.length)
+        out.append(note('Run this target to inspect actual inputs and outputs.'));
+}
+function stateDetails(out, s, actions) {
+    const fields = new Map(s.graph.fields.map((f) => [f.name, f.type]));
+    for (const n of s.graph.nodes) {
+        for (const f of [...(n.reads || []), ...(n.writes || [])]) if (!fields.has(f)) fields.set(f, '');
+    }
+    const headingRow = row(el('h2', '', s.graph.schema || 'State fields'));
+    if (s.field) headingRow.append(button('Clear', () => actions.field(null), 'link'));
+    out.append(
+        headingRow,
+        note('Select a field to highlight its readers and writers. Accesses are inferred from source.'),
+    );
+    for (const [name, type] of fields) {
+        const selected = s.field === name;
+        const b = button(name, () => actions.field(selected ? null : name), 'field');
+        b.setAttribute('aria-pressed', String(selected));
+        if (type) b.append(el('span', '', type));
+        out.append(b);
+        if (selected) {
+            for (const [label, attr] of [
+                ['Written by', 'writes'],
+                ['Read by', 'reads'],
+            ]) {
+                const nodes = s.graph.nodes.filter((n) => n[attr]?.includes(name));
+                out.append(heading(label, nodes.length));
+                for (const n of nodes)
+                    out.append(button(n.name, () => actions.select(n.id, true), 'neighbor', glyph(n.kind)));
+            }
+            const values = s.calls.filter(
+                (c) => c.kind === 'node' && c.output && Object.hasOwn(c.output, name),
+            );
+            if (values.length) {
+                out.append(heading('Recorded updates', values.length));
+                for (const c of values) out.append(data(c.name + ' · step ' + c.step, c.output[name], true));
+            }
+        }
+    }
+    if (!fields.size) out.append(note('No fields detected. Load the runtime graph for available schemas.'));
+    if (s.graph.inputs) out.append(data('Graph input schema', s.graph.inputs));
+    if (s.graph.outputs) out.append(data('Graph output schema', s.graph.outputs));
+}
+function promptDetails(out, s, actions) {
+    const nodes = s.graph.nodes.filter((n) => n.prompts?.length);
+    const calls = s.calls.filter((c) => c.kind === 'model');
+    if (!nodes.length && !calls.length)
+        out.append(
+            note('No visible templates. Run the agent to capture messages passed to a LangChain model.'),
+        );
+    if (calls.length) out.append(heading('Model calls', calls.length));
+    calls.forEach((c, i) => {
+        out.append(
+            button('#' + (i + 1) + ' · ' + (c.model || c.name), () => actions.call(c), 'neighbor', 'model'),
+        );
+        modelMessages(out, c);
+    });
+    if (nodes.length) out.append(heading('Source templates', nodes.length));
+    for (const n of nodes) {
+        out.append(button(n.name, () => actions.select(n.id, true), 'neighbor', 'prompt'));
+        prompts(out, n.prompts);
+    }
+}
+function callDetails(out, s, c, actions) {
+    const back = button('All calls', () => actions.call(null), 'link', 'left');
+    out.append(row(back, el('small', '', duration(c.duration))), title(c));
+    if (c.node && s.graph?.nodes.some((n) => n.id === c.node))
+        out.append(
+            button(
+                c.node + (c.step != null ? ' · step ' + c.step : ''),
+                () => actions.select(c.node, true),
+                'neighbor',
+                'graph',
+            ),
+        );
+    if (c.error) out.append(el('pre', 'error', c.error));
+    if (c.kind === 'model') modelMessages(out, c);
+    const updates = changedFields(c);
+    if (updates.length) {
+        out.append(heading('State updates', updates.length));
+        for (const u of updates) {
+            const diff = el('div', 'diff');
+            diff.append(el('strong', '', u.name));
+            if (u.before !== undefined) diff.append(el('pre', 'old', '− ' + pretty(u.before)));
+            diff.append(el('pre', 'new', '+ ' + pretty(u.value)));
+            out.append(diff);
+        }
+    }
+    out.append(data('Input', c.input, c.kind !== 'model'));
+    if (c.output !== undefined) out.append(data('Output', c.output, true));
+    const nested = s.calls.filter((child) => child.parent === c.id);
+    if (nested.length) {
+        out.append(heading('Nested calls', nested.length));
+        for (const child of nested)
+            out.append(button(child.name, () => actions.call(child), 'neighbor', glyph(child.kind)));
+    }
+}
+function traceDetails(out, s, actions) {
+    if (s.call) {
+        callDetails(out, s, s.call, actions);
+        return;
+    }
+    if (!s.calls.length && !s.result && !s.error) {
+        out.append(
+            el('h2', '', s.busy ? 'Running…' : 'No calls yet'),
+            note('Run a Python agent to inspect each call, including repeated visits and errors.'),
+        );
+        if (!s.busy) out.append(button('Run agent', () => actions.configure('run'), 'primary', 'run'));
+        return;
+    }
+    const head = row(
+        el(
+            'h2',
+            '',
+            s.result ? 'Run complete' : s.error ? 'Run stopped' : s.busy ? 'Running…' : 'Recorded calls',
+        ),
+    );
+    if (!s.busy) head.append(button('Clear', actions.clear, 'link'));
+    out.append(head);
+    if (s.error) {
+        const [summary, ...stack] = s.error.split('\n');
+        out.append(el('pre', 'error', summary));
+        if (stack.length) {
+            const d = el('details', 'json');
+            d.append(el('summary', '', 'Python traceback'), el('pre', '', stack.join('\n')));
+            out.append(d);
+        }
+    }
+    if (s.result) out.append(data('Final output · ' + duration(s.result.duration), s.result.output, true));
+    const filter = el('select');
+    filter.setAttribute('aria-label', 'Filter recorded calls');
+    for (const [id, name] of [
+        ['all', 'All calls'],
+        ['node', 'Nodes'],
+        ['model', 'Models'],
+        ['tool', 'Tools'],
+        ['error', 'Errors'],
+    ]) {
+        filter.append(new Option(name, id));
+    }
+    filter.value = s.filter;
+    filter.onchange = () => actions.filter(filter.value);
+    const matches = s.calls.filter(
+        (c) => s.filter === 'all' || (s.filter === 'error' ? c.error : c.kind === s.filter),
+    );
+    out.append(row(heading('Calls', matches.length), filter));
+    if (!matches.length) out.append(note('No matching calls in this trace.'));
+    const max = Math.max(1, ...s.calls.map((c) => c.at + (c.duration || 0)));
+    const depth = new Map();
+    for (const c of matches) {
+        depth.set(c.id, Math.min(3, (depth.get(c.parent) ?? -1) + 1));
+        const b = button('', () => actions.call(c), 'call ' + (c.error ? 'failed' : ''));
+        b.style.paddingLeft = 6 + depth.get(c.id) * 10 + 'px';
+        b.title = 'Started at ' + duration(c.at);
+        const info = el('span', 'call-name');
+        info.append(
+            el('strong', '', c.name === 'chain' && c.node ? 'Inside ' + c.node : c.name),
+            el('small', '', c.kind + (c.step != null ? ' · step ' + c.step : '')),
+        );
+        const bar = el('span', 'bar');
+        bar.style.left = (c.at / max) * 100 + '%';
+        bar.style.width = Math.max(1, ((c.duration || 0) / max) * 100) + '%';
+        b.append(icon(glyph(c.kind)), info, el('span', 'time', duration(c.duration)), bar);
+        out.append(b);
+    }
+}
+export function inspect(s, actions, preserve = false) {
+    const out = get('details');
+    const y = out.scrollTop;
+    for (const b of document.querySelectorAll('nav button'))
+        b.setAttribute('aria-pressed', String(b.dataset.tab === s.tab));
+    out.replaceChildren();
+    if (s.tab === 'trace') traceDetails(out, s, actions);
+    else if (!s.graph) out.append(note('Load an agent or open a Python file with a graph definition.'));
+    else if (s.tab === 'state') stateDetails(out, s, actions);
+    else if (s.tab === 'prompts') promptDetails(out, s, actions);
+    else
+        nodeDetails(
+            out,
+            s,
+            s.graph.nodes.find((n) => n.id === s.selected),
+            actions,
+        );
+    out.scrollTop = preserve ? y : 0;
+}

@@ -1,0 +1,70 @@
+'use strict';
+function enrich(graph, source) {
+    if (!source || graph.symbol !== source.symbol || graph.factory !== source.factory) return graph;
+    // Keep runtime topology authoritative. Match LCEL positions only for simple, equal-length sequences.
+    const simple =
+        source.kind === 'LangChain' &&
+        source.nodes.length === graph.nodes.length &&
+        source.edges.length === source.nodes.length - 1 &&
+        graph.edges.length === graph.nodes.length - 1;
+    const nodes = graph.nodes.map((item, i) => {
+        const staticNode = source.nodes.find((n) => n.id === item.id) || (simple ? source.nodes[i] : null);
+        if (!staticNode) return item;
+        const node = { ...staticNode, ...item, sourceId: staticNode.id };
+        if (Number.isInteger(staticNode.line)) {
+            node.line = staticNode.line;
+            node.file = staticNode.file;
+        }
+        if (item.kind === 'function' && staticNode.kind !== 'unknown') node.kind = staticNode.kind;
+        for (const field of ['reads', 'writes', 'tools', 'model', 'prompts']) {
+            if (staticNode[field]?.length && (!item[field]?.length || field === 'prompts'))
+                node[field] = staticNode[field];
+        }
+        return node;
+    });
+    const edges = graph.edges.map((e) => {
+        const i = source.edges.findIndex(
+            (s) => s.from === e.from && s.to === e.to && (!e.label || !s.label || e.label === s.label),
+        );
+        return i < 0
+            ? e
+            : { ...e, via: source.edges[i].via, label: e.label || source.edges[i].label, sourceIndex: i };
+    });
+    edges.sort((a, b) => (a.sourceIndex ?? Infinity) - (b.sourceIndex ?? Infinity));
+    const fields = [
+        ...source.fields,
+        ...graph.fields.filter((f) => !source.fields.some((x) => x.name === f.name)),
+    ];
+    return { ...graph, fields, nodes, edges, schema: source.schema };
+}
+function sample(graph) {
+    const input = {};
+    const names = graph?.fields.map((f) => f.name) || [];
+    if (names.includes('messages')) input.messages = [{ role: 'user', content: 'Hello' }];
+    else if (names.includes('question'))
+        input.question =
+            graph.schema === 'Ticket' && names.includes('attempts') ? 'Can I return my order?' : '';
+    else if (graph?.kind === 'LangChain') {
+        for (const name of graph.nodes.find((n) => n.kind === 'prompt')?.reads || names) input[name] = '';
+    } else for (const name of graph?.inputs?.required || []) input[name] = '';
+    return JSON.stringify(input, null, 2);
+}
+function changedFields(call) {
+    if (
+        !call ||
+        call.kind !== 'node' ||
+        !call.output ||
+        Array.isArray(call.output) ||
+        typeof call.output !== 'object'
+    )
+        return [];
+    return Object.entries(call.output)
+        .filter(([k, v]) => JSON.stringify(call.input?.[k]) !== JSON.stringify(v))
+        .map(([name, value]) => ({ name, value, before: call.input?.[name] }));
+}
+function traceFor(calls, id) {
+    const matches = calls.filter((c) => c.node === id);
+    const top = matches.filter((c) => c.kind === 'node');
+    return top.length ? top : matches;
+}
+module.exports = { enrich, sample, changedFields, traceFor };
