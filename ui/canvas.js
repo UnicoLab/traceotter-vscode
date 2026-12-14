@@ -349,7 +349,7 @@ export class Canvas {
                 );
         }
     }
-    highlight(selected, field, calls, seen = this.seen || new Set(), replay) {
+    highlight(selected, field, calls, seen = this.seen || new Set(), replay, paused = false) {
         this.seen = seen;
         const live = new Set(calls.filter((c) => c.duration == null).map((c) => c.node));
         if (replay) live.add(replay);
@@ -388,7 +388,13 @@ export class Canvas {
             if (last?.error) mark.append('!');
             const summary = last
                 ? (visits.length > 1 ? visits.length + ' visits · ' : '') +
-                  (last.error ? 'Failed' : last.duration == null ? 'Running…' : duration(last.duration))
+                  (last.error
+                      ? 'Failed'
+                      : last.duration == null
+                        ? paused
+                            ? 'Paused'
+                            : 'Running…'
+                        : duration(last.duration))
                 : [
                       n.kind === 'function' ? 'Python' : n.kind[0].toUpperCase() + n.kind.slice(1),
                       n.writes?.length

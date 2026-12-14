@@ -46,7 +46,7 @@ Open the Command Palette with **Ctrl+Shift+P** or **⇧⌘P** on macOS. Run **Py
 ## Catch the retry
 
 1. Choose **TraceOtter: Create Offline Example → Support workflow**. Save as `support.py`. The graph opens beside the file.
-2. Select **Run** and confirm the `agent` target. Use the suggested question or paste the following input.
+2. Select **Run** and confirm the `agent` target. Use the suggested question or switch to **JSON** and paste the following input.
 3. Click **draft_reply**. Under **Recorded visits**, open the first visit and then the second. Compare the returned `reply` and `attempts`.
 4. Select **Routes** and find the decision after the first `review`. Then click **Result** to read the final answer.
 

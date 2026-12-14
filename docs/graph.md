@@ -28,7 +28,7 @@ Keep script entry points under `if __name__ == "__main__":` so loading the modul
 
 ## Run with the right input
 
-Input accepts any JSON value. A chat agent often expects a list of messages inside an object.
+**Fields** uses available type hints to build the form. Switch to **JSON** for any JSON value. You can also [check expected outputs and rerun a case](testing.md). A chat agent often expects a list of messages inside an object.
 
 ```json
 {"messages":[{"role":"user","content":"Track my order"}]}
@@ -55,6 +55,14 @@ Open [Support workflow](start.md). Select `draft_reply` and click its line numbe
 
 [![The second draft changes the reply and the attempt counter](trace.png)](trace.png)
 
+## Find a prompt in a package
+
+Open **Prompts** and scroll to **Source library**. Search for a version, placeholder or phrase. Expand a result and choose **Open source** to jump to its declaration. Where a local method or a literal prompt key links a node to a template, its node link opens the relevant part of the graph.
+
+The preview looks for prompt constants, common LangChain constructors and local files such as `prompts.json`, `prompts.yaml` and text or Jinja templates in a neighboring `prompts/` folder. The YAML reader handles simple mappings and block strings. Dynamic lookups, includes and complex YAML can require manual inspection.
+
+A template in the library may be a fallback or one of several versions. **Model calls** shows messages seen by compatible callbacks, including nested LangChain models when their SDK preserves the callback context. An external prompt service or a model client without callbacks can leave this section empty.
+
 ## Follow the actual route
 
 Dashed edges show possible conditional branches. Selection also highlights edges, so check the evidence label in **Routes** before drawing a conclusion.
@@ -74,6 +82,12 @@ Use the visit chips below the canvas to jump between repeated nodes, or the slid
 ## Stop inside Python
 
 Install [Microsoft Python Debugger](https://marketplace.visualstudio.com/items?itemName=ms-python.debugpy). Set a breakpoint on the `return` inside `classify`, select **Debug**, and confirm the same input. Inspect `question` in **Variables** and step through the branch. Use VS Code’s **Stop** to end the session. A debug launch executes code again, so use test tools for side effects.
+
+TraceOtter follows active nodes and shows the paused line with the latest captured input in **Trace**. Choose a visit to inspect it, then use **Follow live** to resume following the current step. Outputs and state changes arrive at callback boundaries. VS Code’s **Variables** view shows live locals between those events. Pauses count toward debug durations, so use a separate **Run** for performance measurements.
+
+[![TraceOtter paused on classify with a captured input beside the active node](debugging.png)](debugging.png)
+
+Choose **Add breakpoint** on a recognized node to set one from the graph. The live stream applies to sessions started with TraceOtter’s **Debug** action. [Host-managed applications](architecture.md#follow-an-agent-that-needs-a-host) can require their own launcher.
 
 ## Navigate a large graph
 

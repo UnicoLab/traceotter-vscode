@@ -50,6 +50,7 @@ async function main() {
 
     for (const name of [
         'chain.py',
+        'trails.py',
         'support.py',
         'tool_agent.py',
         'research.py',

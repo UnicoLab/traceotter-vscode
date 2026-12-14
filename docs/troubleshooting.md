@@ -40,6 +40,10 @@ A provider may return an ordered list without scores. For local reference metric
 
 Check the warning button and **Resources** for the failure category. Confirm that environment variables are available to the worker. Use a test endpoint and check provider logs if necessary. A checkpointer typically needs a `configurable.thread_id`. For a waiting [interrupt](interrupts.md), supply the expected JSON before the timeout.
 
+## I see a graph but no model messages
+
+Open [Prompts](graph.md#find-a-prompt-in-a-package) and search the **Source library** for a version or variable name. Use **Refresh** after adding a prompt file. The inspector can display templates even if the SDK supplies no model callbacks. Verify the selected Python environment and check whether your model call actually ran on the chosen route.
+
 ## The debugger does not stop
 
 Install Microsoft Python Debugger in the workspace environment. Put a breakpoint on an executable line reached by the chosen input, save the file and use **Debug**. **Run** collects events without starting a debugger.

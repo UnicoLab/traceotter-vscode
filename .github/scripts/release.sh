@@ -28,7 +28,7 @@ else
 2. Open a trusted Python folder and choose **TraceOtter: Create Offline Example**.
 3. Select **Support workflow** and follow the retry in **Routes**.
 
-[Installation guide](https://unicolab.github.io/traceotter-vscode/start/) · [Video tour](https://unicolab.github.io/traceotter-vscode/#tour) · [Verification and updates](https://unicolab.github.io/traceotter-vscode/releases/)
+[Test a Pydantic request](https://unicolab.github.io/traceotter-vscode/testing/) · [Installation guide](https://unicolab.github.io/traceotter-vscode/start/) · [Video tour](https://unicolab.github.io/traceotter-vscode/#tour) · [Verification and updates](https://unicolab.github.io/traceotter-vscode/releases/)
 
 Built from $GITHUB_SHA. The attached SHA256SUMS covers the VSIX tested in an isolated VS Code profile.
 EOF

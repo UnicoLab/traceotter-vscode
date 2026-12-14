@@ -6,7 +6,7 @@ TraceOtter runs local Python processes using your selected interpreter. Use trus
 
 | Action | Boundary |
 | --- | --- |
-| Preview | Runs the source reader with Python isolation and site startup disabled. Reads the open buffer and visible local imports without importing the project. |
+| Preview | Runs the source reader with Python isolation and site startup disabled. Reads the open buffer, visible local imports and recognized nearby prompt files without importing the project. |
 | Architecture | Indexes local Python source and recognized package and pipeline declarations on demand. Links to neighboring prompt assets and documentation use filenames. |
 | Load | Imports saved Python code, calls the selected factory if present and can compile a builder. Top-level statements can have side effects. |
 | Run and Debug | Execute a new invocation. Models, tools and checkpointers can send data, spend money or modify systems. |
@@ -18,11 +18,11 @@ Use disposable credentials and test resources. The worker inherits the environme
 
 ## What gets captured
 
-TraceOtter has no telemetry service. Workers set `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to false. Your application, SDKs and providers can still transmit or persist data. Debug inputs use a private temporary file removed on read and cleaned up on termination.
+TraceOtter has no telemetry service. Workers set `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to false. Your application, SDKs and providers can still transmit or persist data. Debug inputs use a private temporary request file removed on read. The worker streams bounded events through a second file in the same private directory. TraceOtter removes the directory when the session ends. An abrupt crash can leave temporary files behind.
 
 The inspector can show prompts, state, retrieved text, tool arguments, errors, model output and source locations. Structured credentials and common token or URL patterns are masked on a best-effort basis. Review the actual text before sharing screenshots, debug output or issue reports.
 
-**Clear** in Trace drops recorded calls. Refreshing, editing source or starting another run replaces the latest trace. Reference judgments stay in the open panel and are never passed to the agent. Close the panel to discard form values and labels. External data stores and files you saved remain independent.
+**Clear** in Trace drops recorded calls and submitted test cases. The extension keeps the original form values in panel memory for reruns. Expected outputs stay in the webview and are never passed to Python. **Copy** writes the displayed snapshot to the clipboard when available. Refreshing, editing source or starting another run replaces the latest trace. Reference judgments stay in the open panel and are never passed to the agent. Close the panel to discard form values and labels. External data stores and files you saved remain independent.
 
 ## Capture limits
 
@@ -30,7 +30,8 @@ The inspector can show prompts, state, retrieved text, tool arguments, errors, m
 | --- | --- |
 | Serialized request including input and config | 2 MiB |
 | Recorded calls | First 750 |
-| Worker protocol output | Worker stops above 24 MiB |
+| Worker protocol output | Run stops above 24 MiB. Debug stops recording further calls at that threshold and still attempts to return the final output. |
+| Source library | Up to 80 templates, 12,000 characters each and 96,000 characters combined |
 | Documents | First 100 per batch |
 | Document previews | Up to 6,000 characters per item and 84,000 per batch |
 | Reference file | 1 MiB and up to 5,000 queries |

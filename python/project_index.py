@@ -17,7 +17,7 @@ PACKAGE = re.compile(
 )
 PIPELINE = re.compile(r"^[ \t]*(?:-\s+)?agent:\s*['\"]?([\w.-]+)", re.M)
 SIGNAL = re.compile(
-    r"StateGraph|MessageGraph|GraphBuilder|new_graph|create_(?:agent|react_agent|swarm|supervisor|deep_agent)|Runnable(?:Sequence|Parallel|Branch|Map)|@(?:\w+\.)?entrypoint\b"
+    r"StateGraph|MessageGraph|GraphBuilder|new_graph|create_(?:agent|react_agent|swarm|supervisor|deep_agent)|Runnable(?:Sequence|Parallel|Branch|Map|Lambda)|@(?:\w+\.)?entrypoint\b"
 )
 AGENT_BASES = {"GraphAgent", "LangGraphAgent", "BaseGraphAgent", "ModelAgent"}
 

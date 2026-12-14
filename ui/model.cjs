@@ -1,4 +1,5 @@
 'use strict';
+const { seed, field } = require('./schema.cjs');
 function enrich(graph, source) {
     if (!source || graph.symbol !== source.symbol || graph.factory !== source.factory) return graph;
     if (graph.sourceFallback && source.nodes.length) {
@@ -47,23 +48,39 @@ function enrich(graph, source) {
         ...source.fields,
         ...graph.fields.filter((f) => !source.fields.some((x) => x.name === f.name)),
     ];
-    return { ...graph, fields, nodes, edges, schema: source.schema, resources: source.resources || [] };
+    return {
+        ...graph,
+        fields,
+        nodes,
+        edges,
+        inputs: graph.inputs || source.inputs,
+        outputs: graph.outputs || source.outputs,
+        sample: source.sample,
+        schema: source.schema,
+        resources: source.resources || [],
+    };
 }
 function sample(graph) {
     const input = {};
     if (graph?.sample && typeof graph.sample === 'object') return JSON.stringify(graph.sample, null, 2);
-    const names = graph?.fields.map((f) => f.name) || [];
+    const schema = field(graph?.inputs);
+    if (schema.type !== 'object' && schema.type !== 'json')
+        return JSON.stringify(seed(schema) ?? (['integer', 'number'].includes(schema.type) ? 0 : null));
+    const names =
+        schema.properties && Object.keys(schema.properties).length
+            ? Object.keys(schema.properties)
+            : graph?.fields?.map((f) => f.name) || [];
     if (names.includes('messages')) input.messages = [{ role: 'user', content: 'Hello' }];
-    else if (names.includes('question'))
+    else if (names.includes('question') && !graph?.inputs?.inferred)
         input.question =
             graph.schema === 'Research' && names.includes('reranked')
                 ? 'How do I return a defective item?'
                 : graph.schema === 'Ticket' && names.includes('attempts')
                   ? 'Can I return my order?'
                   : '';
-    else if (graph?.kind === 'LangChain') {
+    else if (graph?.kind === 'LangChain' && !schema.properties) {
         for (const name of graph.nodes.find((n) => n.kind === 'prompt')?.reads || names) input[name] = '';
-    } else for (const name of graph?.inputs?.required || []) input[name] = '';
+    }
     return JSON.stringify(input, null, 2);
 }
 function changedFields(call) {

@@ -7,13 +7,15 @@ TraceOtter recognizes common graph builders and imports from LangGraph, LangChai
 ## Find the right entry point
 
 1. Open a Python file and select **Architecture**, or choose **TraceOtter: Explore Agent Architecture**. The first visit indexes the current workspace folder. In a multi-root window the active file determines which folder is scanned.
-2. Select **Agents** to browse candidate declarations, or **All files** to browse the indexed Python files, package metadata, prompts, pipeline declarations and documentation. Search by class, module, dependency or relative path. Press **Enter** to select the first match.
-3. Select a card to center its neighborhood. **Related** lists incoming references, imports and nearby files. **Open source** jumps to the file. Select a symbol with its line number to open the corresponding agent view.
+2. **Overview** groups the index into agent files, entry points, prompts, packages and Python modules. Choose a group on the canvas or **Explore this file** to follow the current agent. **Agents** lists candidate declarations. **All files** includes documentation and project metadata. Search by class, module, dependency or relative path. Press **Enter** to select the first match.
+3. Select a file to center its neighborhood. **File map** lists incoming references, imports and nearby files. **Open source** jumps to the file. Select a symbol with its line number to open the corresponding agent view.
 4. Choose **Back to agent** to return to the starting file or **Node** to leave the repository map. **Rescan** picks up new files, renames and dependency changes.
+
+[![Overview of a repository with entry points, prompt files and agents](overview.png)](overview.png)
 
 [![Repository map linking a pipeline, a class and its contracts, prompts and helper files](architecture.png)](architecture.png)
 
-Solid arrows connect imports, package entry points and recognized pipeline references. Dashed links show files in the same folder. A nearby prompt file may be unused. The diagram shows a subset of the busiest neighborhoods so the labels stay readable. The inspector lists the remaining links.
+On the **File map**, solid arrows connect imports, package entry points and recognized pipeline references. Dashed links show files in the same folder. A nearby prompt file may be unused. The diagram shows a subset of the busiest neighborhoods so the labels stay readable. The inspector lists the remaining links.
 
 For a faster starting point, right-click a folder in Explorer and choose **TraceOtter: Open Agent from Workspace**. It prioritizes `langgraph.json` targets and typical entry filenames such as `agent.py`, `graph.py` and `workflow.py`.
 

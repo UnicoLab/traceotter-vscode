@@ -117,7 +117,7 @@
     </aside>
 </main>
 <dialog id="configure">
-    <form id="request">
+    <form id="request" novalidate>
         <div class="row">
             <h2 id="action-title"></h2>
             <button type="button" aria-label="Close" id="close">
@@ -133,13 +133,32 @@
                 spellcheck="false"
         /></label>
         <p class="hint">Use a module variable or a zero-argument factory ending in ().</p>
-        <label id="payload">Input · JSON<textarea id="input" rows="5" spellcheck="false">{}</textarea></label>
+        <p class="caution" id="caution"></p>
+        <div id="payload">
+            <section id="input-editor" class="editor">
+                <textarea id="input" aria-label="Input JSON" rows="6" spellcheck="false">{}</textarea>
+            </section>
+            <div class="expect-row">
+                <label><input id="compare" type="checkbox" /> Check expected output</label>
+                <select id="comparison" aria-label="Match expected output" hidden>
+                    <option value="subset">Only these fields</option>
+                    <option value="exact">Exact match</option>
+                </select>
+            </div>
+            <section id="expected-editor" class="editor" hidden>
+                <textarea id="expected" aria-label="Expected JSON" rows="4" spellcheck="false">{}</textarea>
+            </section>
+        </div>
         <details id="config-section">
             <summary>Runnable config · JSON</summary>
             <textarea aria-label="Runnable config" id="config" rows="4" spellcheck="false">{}</textarea>
         </details>
-        <label id="profiling"><input type="checkbox" id="profile" /> Trace Python allocations</label>
-        <p class="hint" id="overhead">Adds profiling overhead. Shows retained memory by source line.</p>
+        <label id="profiling"
+            ><input type="checkbox" id="profile" /> Profile Python methods and allocations</label
+        >
+        <p class="hint" id="overhead">
+            Measures method time and retained memory by line. Adds profiling overhead.
+        </p>
         <div id="interactive-group">
             <label id="interactive-label"
                 ><input type="checkbox" id="interactive" /> Pause for LangGraph interrupts</label
@@ -150,9 +169,8 @@
             </p>
         </div>
         <p class="hint" id="interpreter"></p>
-        <p class="caution" id="caution"></p>
-        <p id="invalid" role="alert" hidden></p>
         <div class="actions">
+            <p id="invalid" role="alert" hidden></p>
             <button type="button" id="cancel">Cancel</button
             ><button class="primary" type="submit" id="confirm"></button>
         </div>

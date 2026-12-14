@@ -230,6 +230,92 @@ def sqlite_observer(emit):
     sys.addaudithook(audit)
 
 
+class ProjectTimings:
+    """Track inclusive wall time for project Python frames, including new worker threads.
+
+    Each generator or coroutine resume starts a new interval. Never read locals.
+    """
+
+    def __init__(self, root):
+        self.root = root
+        self.files = {}
+        self.started = {}
+        self.totals = {}
+        self.running = False
+
+    def begin(self):
+        if sys.getprofile() or getattr(threading, "getprofile", lambda: True)():
+            return
+        self.running = True
+        threading.setprofile(self.observe)
+        sys.setprofile(self.observe)
+
+    def project_file(self, filename):
+        if not filename.endswith(".py") or len(self.files) > 4096:
+            return None
+        try:
+            path = Path(filename).resolve()
+            rel = path.relative_to(self.root)
+        except (ValueError, RuntimeError, OSError):
+            return None
+        if (
+            any(part in (".venv", "venv", "site-packages") for part in rel.parts)
+            or path.parent == Path(__file__).parent
+        ):
+            return None
+        return str(rel)
+
+    def observe(self, frame, event, arg):
+        if not self.running or event not in ("call", "return"):
+            return
+        code = frame.f_code
+        filename = code.co_filename
+        if filename not in self.files:
+            if len(self.files) > 4096:
+                return
+            self.files[filename] = self.project_file(filename)
+        file = self.files[filename]
+        if not file or code.co_name.startswith("<"):
+            return
+        key = (
+            file,
+            code.co_firstlineno - 1,
+            getattr(code, "co_qualname", code.co_name),
+        )
+        if event == "call":
+            if len(self.totals) < 512 or key in self.totals:
+                self.started[id(frame)] = time.perf_counter()
+        else:
+            start = self.started.pop(id(frame), None)
+            if start is not None:
+                elapsed = (time.perf_counter() - start) * 1000
+                row = self.totals.setdefault(
+                    key,
+                    dict(
+                        file=file,
+                        line=key[1],
+                        name=key[2],
+                        intervals=0,
+                        duration=0.0,
+                        maximum=0.0,
+                    ),
+                )
+                row["intervals"] += 1
+                row["duration"] += elapsed
+                row["maximum"] = max(row["maximum"], elapsed)
+
+    def finish(self):
+        if self.running:
+            self.running = False
+            if sys.getprofile() == self.observe:
+                sys.setprofile(None)
+            if threading.getprofile() == self.observe:
+                threading.setprofile(None)
+        return sorted(
+            self.totals.values(), key=lambda row: row["duration"], reverse=True
+        )[:30]
+
+
 class Profile:
     def __init__(self, emit, enable):
         self.emit = emit
@@ -238,6 +324,7 @@ class Profile:
         self.baseline = None
         self.own = False
         self.root = Path.cwd().resolve()
+        self.timings = ProjectTimings(self.root)
 
     def begin(self):
         if self.requested:
@@ -251,6 +338,8 @@ class Profile:
         self.emit(dict(type="sample", at=0, **self.initial))
         self.worker = threading.Thread(target=self.sample_loop, daemon=True)
         self.worker.start()
+        if self.requested:
+            self.timings.begin()
 
     def sample_loop(self):
         # Bound traffic even for hour-long calls.
@@ -261,6 +350,7 @@ class Profile:
                 return
 
     def finish(self):
+        methods = self.timings.finish()
         self.stop.set()
         self.worker.join(timeout=1)
         result = dict(
@@ -269,6 +359,7 @@ class Profile:
             cpu=round((time.process_time() - self.cpu) * 1000, 2),
             **memory(),
             allocations=[],
+            methods=methods,
         )
         if self.baseline is not None and tracemalloc.is_tracing():
             snapshot = tracemalloc.take_snapshot()

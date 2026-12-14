@@ -162,6 +162,77 @@ function spark(out, points, key, title) {
     out.append(chart);
 }
 
+function sourceControls(node, actions) {
+    const links = el('div', 'perf-links');
+    links.append(button('Node', () => actions.locate(node.id), 'link', 'graph'));
+    if (Number.isInteger(node.line))
+        links.append(
+            button(
+                'L' + (node.line + 1),
+                () => actions.source({ id: node.sourceId || node.id }),
+                'link',
+                'code',
+            ),
+        );
+    return links;
+}
+
+function timingChart(out, rows, s, actions) {
+    if (!rows.length) return;
+    const total = Math.max(s.result?.duration || 1, ...rows.map((c) => c.at + c.duration));
+    const chart = el('div', 'visit-chart');
+    chart.append(band(el('strong', '', 'Visit timeline'), el('small', '', '0 – ' + duration(total))));
+    for (const c of rows.slice(0, 20)) {
+        const line = button('', () => actions.call(c), 'visit-line');
+        const track = el('span', 'visit-track');
+        const bar = el('span', 'visit-bar');
+        bar.style.left = (100 * c.at) / total + '%';
+        bar.style.width = (100 * c.duration) / total + '%';
+        track.append(bar);
+        line.append(el('span', '', c.name), track, el('small', '', duration(c.duration)));
+        line.title = c.name + ' · start ' + duration(c.at) + ' · inspect visit';
+        chart.append(line);
+    }
+    out.append(chart);
+    if (rows.length > 20) out.append(hint('Showing the first 20 visits. Open Trace for the full recording.'));
+}
+
+function methods(out, rows, s, actions) {
+    if (!rows?.length) return;
+    out.append(
+        heading('Project methods', rows.length),
+        hint(
+            'Open a method to inspect its implementation. Time includes nested calls and blocking work. Suspended awaits are excluded.',
+        ),
+    );
+    for (const [i, row] of rows.entries()) {
+        const card = el('div', 'method-card');
+        const b = button('', () => actions.source({ method: i }), 'call-link timing method');
+        b.style.setProperty('--weight', (100 * row.duration) / Math.max(0.001, rows[0].duration) + '%');
+        b.append(el('span', '', row.name), el('strong', '', duration(row.duration)));
+        const file = row.file.replaceAll('\\', '/');
+        const node = s.graph?.nodes.find(
+            (n) =>
+                n.file?.replaceAll('\\', '/').endsWith('/' + file) &&
+                (n.line === row.line || (n.line <= row.line && n.end >= row.line)),
+        );
+        const label = el(
+            'small',
+            '',
+            file.split('/').at(-1) +
+                ' · L' +
+                (row.line + 1) +
+                ' · ' +
+                row.intervals +
+                ' interval' +
+                (row.intervals === 1 ? '' : 's'),
+        );
+        label.title = file + ' · Longest interval ' + duration(row.maximum);
+        card.append(b, band(label, ...(node ? [sourceControls(node, actions)] : [])));
+        out.append(card);
+    }
+}
+
 export function performancePanel(out, s, actions) {
     const calls = s.calls,
         profile = s.profile || s.samples.at(-1);
@@ -169,7 +240,7 @@ export function performancePanel(out, s, actions) {
         out.append(
             el('h2', '', 'Run performance'),
             hint(
-                'Run to inspect timing, token counts and process memory. Enable Trace Python allocations for heap changes and retained allocations by source line.',
+                'Run to inspect timing, token counts and process memory. Enable method and allocation profiling for heap changes and retained allocations by source line.',
             ),
         );
         if (!s.busy) out.append(button('Run agent', () => actions.configure('run'), 'primary', 'run'));
@@ -206,6 +277,9 @@ export function performancePanel(out, s, actions) {
             .filter((p) => Number.isFinite(p.at)),
     ];
     if (s.profile) points.push(s.profile);
+    const visits = calls.filter((c) => c.kind === 'node' && c.duration != null);
+    const rows = visits.length ? visits : calls.filter((c) => c.kind !== 'root' && c.duration != null);
+    timingChart(out, rows, s, actions);
     if (profile?.heap != null) {
         spark(out, points, 'heap', 'Traced Python heap');
         out.append(
@@ -227,10 +301,9 @@ export function performancePanel(out, s, actions) {
         }
     } else {
         spark(out, points, 'peakRss', 'Process high-water mark');
-        out.append(hint('For heap changes by line, enable Trace Python allocations in Run.'));
+        out.append(hint('For heap changes by line, enable method and allocation profiling in Run.'));
     }
-    const visits = calls.filter((c) => c.kind === 'node' && c.duration != null);
-    const rows = visits.length ? visits : calls.filter((c) => c.kind !== 'root' && c.duration != null);
+    methods(out, profile?.methods, s, actions);
     const slowest = Math.max(0.01, ...rows.map((c) => c.duration));
     out.append(heading('Slowest visits', rows.length));
     for (const c of rows
@@ -246,6 +319,8 @@ export function performancePanel(out, s, actions) {
         b.style.setProperty('--weight', (100 * c.duration) / slowest + '%');
         if (c.endMemory?.heap != null) b.append(el('small', '', signed(c.endMemory.heap - c.memory.heap)));
         out.append(b);
+        const node = s.graph?.nodes.find((n) => n.id === c.node);
+        if (node) out.append(sourceControls(node, actions));
     }
     const models = calls.filter((c) => c.kind === 'model');
     if (models.length) {

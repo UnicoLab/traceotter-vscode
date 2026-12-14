@@ -1,7 +1,10 @@
 import { el, button, icon, glyph, duration, get, pretty, endpoint } from './common';
 import { changedFields, traceFor } from './model.cjs';
+import { data, outcome } from './values';
 import { projectDetails } from './architecture';
 import { retrieval } from './retrieval';
+import { field, record } from './schema.cjs';
+import { stateDetails } from './state';
 import { related, resources, routes, performancePanel, bytes } from './lab';
 
 function row(...children) {
@@ -21,12 +24,6 @@ function message(role, text) {
 }
 function note(text) {
     return el('p', 'hint', text);
-}
-function data(name, value, open = false) {
-    const d = el('details', 'json');
-    d.open = open;
-    d.append(el('summary', '', name), el('pre', '', pretty(value)));
-    return d;
 }
 function title(n) {
     const mark = el('div', 'symbol ' + (n.kind === 'node' ? 'step' : n.kind));
@@ -57,6 +54,33 @@ function modelMessages(out, call) {
         out.append(data('Tool calls', generation.message.tool_calls, true));
     if (usage) out.append(data('Token usage', usage, true));
 }
+function contract(out, label, schema, actions) {
+    if (!schema) return;
+    const props = Object.entries(record(schema.properties));
+    out.append(heading(label + ' · ' + (schema.title || schema.type || 'Schema'), props.length || undefined));
+    if (schema.inferred)
+        out.append(note('Suggested keys from dictionary access in Python. Use JSON for other shapes.'));
+    for (const [name, prop] of props.slice(0, 20)) {
+        const hint = field(prop);
+        const item = button('', () => actions.field(name), 'field schema-field');
+        const left = el('div');
+        left.append(el('strong', '', name));
+        const text = hint.options ? hint.options.join(' | ') : hint.annotation || hint.type;
+        left.append(el('small', '', text + (hint.nullable ? ' · nullable' : '')));
+        const required = Array.isArray(schema.required) && schema.required.includes(name);
+        item.append(
+            left,
+            el(
+                'span',
+                required ? 'required' : '',
+                required ? 'required' : schema.inferred ? 'hint' : schema.required ? 'optional' : '',
+            ),
+        );
+        item.title = hint.description || 'Inspect field';
+        out.append(item);
+    }
+    out.append(data(label + ' schema', schema, !props.length));
+}
 function nodeDetails(out, s, n, actions) {
     if (!n) {
         out.append(note('Choose a node to inspect its implementation and connections.'));
@@ -74,6 +98,16 @@ function nodeDetails(out, s, n, actions) {
         head.append(link);
     }
     out.append(head);
+    if (!s.graph.callGraph && Number.isInteger(n.breakLine)) {
+        out.append(
+            button(
+                'Add breakpoint',
+                () => actions.source({ id: n.sourceId || n.id, breakpoint: true }),
+                'link breakpoint',
+                'debug',
+            ),
+        );
+    }
     if (s.graph.callGraph) {
         const tools = el('div', 'chips');
         tools.append(
@@ -100,6 +134,26 @@ function nodeDetails(out, s, n, actions) {
     if (n.signature) out.append(el('code', 'signature', n.signature));
     if (n.implementation && !n.signature && !endpoint(n))
         out.append(el('code', 'signature', n.implementation));
+    const visits = traceFor(s.projected, n.id).map((v) => s.byId.get(v.id) || v);
+    const latest = visits.at(-1);
+    if (latest || (endpoint(n) && s.result)) {
+        const input = endpoint(n) ? s.result?.submitted : latest?.input;
+        const output = endpoint(n) ? s.result?.output : latest?.output;
+        out.append(heading(latest ? 'Latest visit · ' + duration(latest.duration) : 'Captured value'));
+        if (input !== undefined && n.kind !== 'output')
+            out.append(data('Input', input, n.kind === 'input' || latest?.duration == null));
+        if (output !== undefined && n.kind !== 'input') out.append(data('Output', output, true));
+        const updates = changedFields(latest);
+        if (updates.length) {
+            const chips = el('div', 'chips');
+            for (const u of updates) chips.append(button(u.name, () => actions.field(u.name), 'chip'));
+            out.append(heading('Changed fields', updates.length), chips);
+        }
+    }
+    if (n.templates?.length) {
+        out.append(heading('Prompt sources', n.templates.length));
+        for (const i of n.templates) if (s.templates[i]) out.append(templateCard(s.templates[i], i, actions));
+    }
     if (n.calls?.length) {
         out.append(heading('Calls in source', n.calls.length));
         const calls = el('div', 'chips');
@@ -109,7 +163,6 @@ function nodeDetails(out, s, n, actions) {
     if (n.model) out.append(note('Model · ' + n.model));
     if (n.tools?.length) out.append(heading('Tools'), el('code', 'signature', n.tools.join(', ')));
     related(out, s, n, actions);
-    const visits = traceFor(s.projected, n.id).map((v) => s.byId.get(v.id) || v);
     if (visits.length) {
         out.append(heading('Recorded visits', visits.length));
         const items = el('div', 'chips');
@@ -149,6 +202,20 @@ function nodeDetails(out, s, n, actions) {
             );
             if (edge.label) line.append(el('small', 'route-label', edge.label));
             out.append(line);
+            const adjacent = s.diagram.nodes.find((x) => x.id === edge[other]);
+            const from = own === 'to' ? adjacent : n;
+            const to = own === 'to' ? n : adjacent;
+            const shared = (from?.writes || []).filter((f) => to?.reads?.includes(f));
+            if (shared.length) out.append(note('Shared fields · ' + shared.join(', ')));
+            const recent = traceFor(s.projected, edge[other]).at(-1);
+            if (recent)
+                out.append(
+                    button(
+                        'Last visit · ' + duration(recent.duration),
+                        () => actions.call(recent),
+                        'route-source',
+                    ),
+                );
             if (edge.via || Number.isInteger(edge.line)) {
                 const link = button(
                     edge.via || 'Line ' + (edge.line + 1),
@@ -160,10 +227,19 @@ function nodeDetails(out, s, n, actions) {
             }
         }
     }
-    if (n.inputs) out.append(data('Input schema', n.inputs));
-    if (n.outputs) out.append(data('Output schema', n.outputs));
-    if (endpoint(n) && s.graph[n.kind + 's'])
-        out.append(data(n.name + ' schema', s.graph[n.kind + 's'], true));
+    if (endpoint(n)) {
+        if (n.kind === 'input' && !s.graph.sourceOnly && !s.busy)
+            out.append(button('Edit test input', () => actions.configure('run'), 'primary', 'run'));
+        contract(
+            out,
+            n.kind === 'input' ? 'Input' : 'Output',
+            s.graph[n.kind + 's'] || n[n.kind + 's'],
+            actions,
+        );
+    } else {
+        if (n.inputs) out.append(data('Input schema', n.inputs));
+        if (n.outputs) out.append(data('Output schema', n.outputs));
+    }
     if (
         !s.graph.sourceOnly &&
         !n.reads?.length &&
@@ -174,53 +250,43 @@ function nodeDetails(out, s, n, actions) {
     )
         out.append(note('Run this target to inspect actual inputs and outputs.'));
 }
-function stateDetails(out, s, actions) {
-    const fields = new Map(s.graph.fields.map((f) => [f.name, f.type]));
-    for (const n of s.graph.nodes) {
-        for (const f of [...(n.reads || []), ...(n.writes || [])]) if (!fields.has(f)) fields.set(f, '');
+function templateCard(t, i, actions, open = false) {
+    const d = el('details', 'template-card');
+    const summary = el('summary', '', t.name);
+    summary.append(el('small', '', t.path.split('/').at(-1) + ' · L' + (t.line + 1)));
+    const copy = el('p');
+    const variables = new Set();
+    for (const part of t.text.split(/(\{\{?\s*[\w.]+\s*\}?\}|\$\{[\w.]+\})/g)) {
+        if (/^\$?\{/.test(part) && part.endsWith('}')) {
+            variables.add(part);
+            copy.append(el('mark', '', part));
+        } else copy.append(part);
     }
-    const headingRow = row(el('h2', '', s.graph.schema || 'State fields'));
-    if (s.field) headingRow.append(button('Clear', () => actions.field(null), 'link'));
-    out.append(
-        headingRow,
-        note('Select a field to highlight its readers and writers. Accesses are inferred from source.'),
+    d.append(summary, copy);
+    if (variables.size) d.append(note('Variables · ' + [...variables].slice(0, 16).join(', ')));
+    const buttonSource = button(
+        'Open source',
+        () => actions.source({ template: i }),
+        'link template-link',
+        'code',
     );
-    for (const [name, type] of fields) {
-        const selected = s.field === name;
-        const b = button(name, () => actions.field(selected ? null : name), 'field');
-        b.setAttribute('aria-pressed', String(selected));
-        if (type) b.append(el('span', '', type));
-        out.append(b);
-        if (selected) {
-            for (const [label, attr] of [
-                ['Written by', 'writes'],
-                ['Read by', 'reads'],
-            ]) {
-                const nodes = s.graph.nodes.filter((n) => n[attr]?.includes(name));
-                out.append(heading(label, nodes.length));
-                for (const n of nodes)
-                    out.append(button(n.name, () => actions.select(n.id, true), 'neighbor', glyph(n.kind)));
-            }
-            const values = s.calls.filter(
-                (c) => c.kind === 'node' && c.output && Object.hasOwn(c.output, name),
-            );
-            if (values.length) {
-                out.append(heading('Recorded updates', values.length));
-                for (const c of values) out.append(data(c.name + ' · step ' + c.step, c.output[name], true));
-            }
-        }
-    }
-    if (!fields.size) out.append(note('No fields detected. Load the runtime graph for available schemas.'));
-    if (s.graph.inputs) out.append(data('Graph input schema', s.graph.inputs));
-    if (s.graph.outputs) out.append(data('Graph output schema', s.graph.outputs));
+    buttonSource.title = t.path;
+    d.append(buttonSource);
+    d.open = open;
+    return d;
 }
 function promptDetails(out, s, actions) {
     const nodes = s.graph.nodes.filter((n) => n.prompts?.length);
     const calls = s.calls.filter((c) => c.kind === 'model');
-    if (!nodes.length && !calls.length)
+    const templates = s.templates || [];
+    if (!nodes.length && !calls.length && !templates.length) {
         out.append(
-            note('No visible templates. Run the agent to capture messages passed to a LangChain model.'),
+            note(
+                'No prompt text found in this module, local imports or adjacent prompt files. Run an agent with model callbacks to inspect its messages.',
+            ),
         );
+        return;
+    }
     if (calls.length) out.append(heading('Model calls', calls.length));
     calls.forEach((c, i) => {
         out.append(
@@ -228,10 +294,40 @@ function promptDetails(out, s, actions) {
         );
         modelMessages(out, c);
     });
-    if (nodes.length) out.append(heading('Source templates', nodes.length));
+    if (nodes.length) out.append(heading('Node templates', nodes.length));
     for (const n of nodes) {
         out.append(button(n.name, () => actions.select(n.id, true), 'neighbor', 'prompt'));
         prompts(out, n.prompts);
+    }
+    if (templates.length) {
+        const search = el('input', 'repo-filter');
+        search.type = 'search';
+        search.placeholder = 'Find a version, variable or phrase';
+        search.setAttribute('aria-label', search.placeholder);
+        search.value = s.templateQuery || '';
+        const list = el('div', 'template-list');
+        function render() {
+            s.templateQuery = search.value;
+            const q = search.value.trim().toLowerCase();
+            list.replaceChildren();
+            templates.forEach((t, i) => {
+                if (![t.path, t.name, t.text].join(' ').toLowerCase().includes(q)) return;
+                const container = el('div');
+                container.append(templateCard(t, i, actions, !list.children.length));
+                for (const n of s.graph.nodes.filter((n) => n.templates?.includes(i)))
+                    container.append(button(n.name, () => actions.select(n.id, true), 'link', 'graph'));
+                list.append(container);
+            });
+            if (!list.children.length) list.append(note('No matching templates.'));
+        }
+        search.oninput = render;
+        out.append(
+            heading('Source library', templates.length),
+            note('Templates in local files. Active versions and rendered messages can differ at runtime.'),
+            search,
+            list,
+        );
+        render();
     }
 }
 function callDetails(out, s, c, actions) {
@@ -294,6 +390,13 @@ function callDetails(out, s, c, actions) {
     }
     out.append(data('Input', c.input, c.kind !== 'model'));
     if (c.output !== undefined) out.append(data('Output', c.output, true));
+    const artifacts = ['artifact', 'artifacts', 'files', 'documents', 'attachments'].filter(
+        (k) => c.output && typeof c.output === 'object' && Object.hasOwn(c.output, k),
+    );
+    if (artifacts.length) {
+        out.append(heading('Captured artifacts', artifacts.length));
+        for (const k of artifacts) out.append(data(k, c.output[k]));
+    }
     const nested = s.calls.filter((child) => child.parent === c.id);
     if (nested.length) {
         out.append(heading('Nested calls', nested.length));
@@ -302,13 +405,36 @@ function callDetails(out, s, c, actions) {
     }
 }
 function traceDetails(out, s, actions) {
+    if (s.busy && s.busy !== 'load') {
+        const card = el('section', 'live-card');
+        const live =
+            s.calls.findLast((c) => c.duration == null && c.kind === 'node') ||
+            s.calls.findLast((c) => c.duration == null);
+        const done = s.calls.findLast((c) => c.duration != null && c.kind === 'node');
+        const summary = s.paused
+            ? 'Paused · ' + s.paused.file.split(/[\\/]/).at(-1) + ' · L' + (s.paused.line + 1)
+            : live
+              ? 'Live · ' + live.name
+              : 'Waiting for Python…';
+        card.append(
+            row(
+                el('strong', '', summary),
+                button(s.follow ? 'Following' : 'Follow live', actions.follow, 'link follow'),
+            ),
+        );
+        if (live) card.append(data('Now · ' + live.name, live.input, !!s.paused));
+        if (done) card.append(data('Last output · ' + done.name, done.output));
+        if (s.paused)
+            card.append(note('Step or continue in the VS Code debugger. Values update at call boundaries.'));
+        out.append(card);
+    }
     if (s.call) {
         callDetails(out, s, s.call, actions);
         return;
     }
     if (!s.calls.length && !s.result && !s.error) {
         out.append(
-            el('h2', '', s.busy ? 'Running…' : 'No calls yet'),
+            el('h2', '', s.paused ? 'Paused' : s.busy ? 'Running…' : 'No calls yet'),
             note('Run a Python agent to inspect each call, including repeated visits and errors.'),
         );
         if (!s.busy) out.append(button('Run agent', () => actions.configure('run'), 'primary', 'run'));
@@ -318,15 +444,17 @@ function traceDetails(out, s, actions) {
         el(
             'h2',
             '',
-            s.result
+            s.result && !s.busy
                 ? s.result.paused
                     ? 'Interrupted · worker ended'
                     : 'Run complete'
                 : s.error
                   ? 'Run stopped'
-                  : s.busy
-                    ? 'Running…'
-                    : 'Recorded calls',
+                  : s.paused
+                    ? 'Paused at breakpoint'
+                    : s.busy
+                      ? 'Running…'
+                      : 'Recorded calls',
         ),
     );
     if (!s.busy) head.append(button('Clear', actions.clear, 'link'));
@@ -359,8 +487,8 @@ function traceDetails(out, s, actions) {
                     'search',
                 ),
             );
-        out.append(data('Final output · ' + duration(s.result.duration), value, !bulky));
     }
+    if ((s.result || s.error) && !s.busy) outcome(out, s, actions);
     const filter = el('select');
     filter.setAttribute('aria-label', 'Filter recorded calls');
     for (const [id, name] of [

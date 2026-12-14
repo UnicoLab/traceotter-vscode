@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import dataclasses
 import functools
 import inspect
 from pathlib import Path
 import time
 import uuid
+
+
+ACTIVE_NODE = ContextVar("traceotter_active_node", default=None)
 
 
 class Visits:
@@ -71,11 +75,14 @@ def wrap_handler(handler, name, visits):
         @functools.wraps(handler)
         async def handler_async(state):
             key = visits.begin(name, state)
+            token = ACTIVE_NODE.set((name, key))
             try:
                 output = await handler(state)
             except Exception as exc:
                 visits.end(key, None, exc)
                 raise
+            finally:
+                ACTIVE_NODE.reset(token)
             visits.end(key, output if output is not None else state)
             return output
 
@@ -84,11 +91,14 @@ def wrap_handler(handler, name, visits):
     @functools.wraps(handler)
     def handler_sync(state):
         key = visits.begin(name, state)
+        token = ACTIVE_NODE.set((name, key))
         try:
             output = handler(state)
         except Exception as exc:
             visits.end(key, None, exc)
             raise
+        finally:
+            ACTIVE_NODE.reset(token)
         visits.end(key, output if output is not None else state)
         return output
 

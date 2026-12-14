@@ -23,6 +23,7 @@ async function checkBreakpoint(frame, doc) {
     const bp = new vscode.SourceBreakpoint(new vscode.Location(doc.uri, new vscode.Position(line, 0)));
     vscode.debug.addBreakpoints([bp]);
     let value,
+        paused,
         ended = false;
     const tracker = vscode.debug.registerDebugAdapterTrackerFactory('debugpy', {
         createDebugAdapterTracker: (session) => ({
@@ -36,6 +37,30 @@ async function checkBreakpoint(frame, doc) {
                             frameId: stackFrames[0].id,
                         })
                     ).result;
+                    try {
+                        paused = await until(
+                            async () =>
+                                (await frame.locator('.live-card').innerText()).includes('Paused') &&
+                                (await frame.locator('.live-card').innerText()).includes('classify'),
+                            'TraceOtter paused node',
+                            9000,
+                        );
+                    } catch (e) {
+                        paused = false;
+                        console.log('Pause check', String(e).slice(0, 160));
+                    }
+                    if (process.env.AGENT_GRAPH_TEST_PREVIEWS) {
+                        try {
+                            await frame.locator('.live-card').waitFor({ state: 'visible', timeout: 2500 });
+                            await frame.locator('body').screenshot({
+                                scale: 'css',
+                                path: path.join(process.env.AGENT_GRAPH_TEST_PREVIEWS, 'debugging.png'),
+                                timeout: 3000,
+                            });
+                        } catch {
+                            paused = false;
+                        }
+                    }
                     await session.customRequest('continue', { threadId });
                 }
             },
@@ -46,10 +71,19 @@ async function checkBreakpoint(frame, doc) {
     });
     try {
         await frame.locator('#debug').click();
+        await frame.locator('#compare').check();
+        await frame.locator('#expected-json').click();
+        await frame.locator('#expected').fill('{"approved": true}');
         await frame.locator('#confirm').click();
         await until(() => ended, 'Python Debugger completion', 60000);
         assert.match(value, /Can I return my order/);
-        console.log('Verified a breakpoint, live Python value and debugger completion.');
+        assert.ok(paused, 'Live pause at classify');
+        await until(
+            async () => !!(await frame.locator('.verdict.match').count()),
+            'debugger output and expected check',
+        );
+        assert.ok((await frame.locator('.call').count()) > 5);
+        console.log('Verified a breakpoint, live pause, Python value, debugger events and matching output.');
     } finally {
         termination.dispose();
         tracker.dispose();
@@ -88,6 +122,14 @@ async function run() {
     page.setDefaultTimeout(4500);
     const shot = async (name, selector = 'body') => {
         if (!previews) return;
+        await frame.evaluate(() =>
+            Promise.all(
+                document
+                    .getAnimations()
+                    .filter((a) => a.effect.getTiming().iterations === 1)
+                    .map((a) => a.finished.catch(() => {})),
+            ),
+        );
         await frame.locator(selector).screenshot({ scale: 'css', path: path.join(previews, name + '.png') });
     };
     const click = (sel) => frame.locator(sel).click({ timeout: 6000 });
@@ -102,7 +144,7 @@ async function run() {
         assert.match(await details(), /Use only this policy/);
         await click('#fit');
         await shot('narrow');
-        await click('#details .link');
+        await click('#details .row .link');
         await until(
             () =>
                 vscode.window.activeTextEditor?.document === doc &&
@@ -159,6 +201,7 @@ async function run() {
             'Verified source, navigation, diagnostics, state lineage, import boundary and runtime inspection.',
         );
         await click('#run');
+        await click('#input-json');
         await frame.locator('#input').fill('{');
         await click('#confirm');
         assert.ok(await frame.locator('#invalid').isVisible());
@@ -169,6 +212,15 @@ async function run() {
         assert.match(await frame.locator('[data-id=draft_reply]').innerText(), /2 visits/i);
         await frame.getByLabel('Filter recorded calls').selectOption('model');
         assert.equal(await frame.locator('.call').count(), 2);
+        await page.setViewportSize({ width: 2020, height: 1010 });
+        await click('[data-tab=state]');
+        await click('.repo-mode[data-mode=changed]');
+        await frame
+            .getByRole('button', { name: /attempts int/ })
+            .first()
+            .click();
+        assert.match(await details(), /Recorded changes/i);
+        await shot('state');
         await click('[data-tab=prompts]');
         assert.match(await details(), /Can I return my order/);
         await click('#back');
@@ -250,6 +302,55 @@ async function run() {
                 'TraceOtter icon',
             );
         }
+        await openExample('trails');
+        await click('#run');
+        const requestField = (name) =>
+            frame.locator('#input-fields').getByLabel('$.' + name, { exact: true });
+        await requestField('query').fill('lighthouse');
+        await requestField('filters.hours').fill('9');
+        await click('#confirm');
+        assert.match(await frame.locator('#invalid').innerText(), /filters.hours.*at most 8/);
+        await requestField('filters.hours').fill('4');
+        await frame
+            .locator('#input-fields')
+            .getByLabel('Add field to $', { exact: true })
+            .selectOption('avoid');
+        await frame.getByRole('button', { name: '+ Add item' }).click();
+        await requestField('avoid[0]').fill('waterfall');
+        await click('#input-json');
+        assert.deepEqual(JSON.parse(await frame.locator('#input').inputValue()), {
+            query: 'lighthouse',
+            filters: { terrain: 'coast', hours: 4 },
+            avoid: ['waterfall'],
+        });
+        await click('#input-form');
+        await frame.getByRole('button', { name: 'Remove $.avoid', exact: true }).click();
+        await frame.locator('#compare').check();
+        await frame
+            .locator('#expected-fields')
+            .getByLabel('Add field to $', { exact: true })
+            .selectOption('total');
+        await frame.locator('#expected-fields').getByLabel('$.total', { exact: true }).fill('1');
+        await frame.locator('#configure').evaluate((dialog) => (dialog.scrollTop = 0));
+        await shot('structured');
+        await click('#confirm');
+        await until(async () => !!(await frame.locator('.verdict.mismatch').count()), 'output comparison');
+        assert.match(await details(), /\$\.total/);
+        await shot('output');
+        await frame
+            .locator('.inspector-value[open] .value-tools')
+            .last()
+            .getByText('JSON', { exact: true })
+            .click();
+        assert.match(await frame.locator('.raw-json:visible').last().innerText(), /Old lighthouse path/);
+        await frame.getByRole('button', { name: 'Use as expected' }).click();
+        assert.equal(await requestField('filters.hours').inputValue(), '4');
+        assert.equal(await frame.locator('#comparison').inputValue(), 'exact');
+        await click('#confirm');
+        await until(async () => !!(await frame.locator('.verdict.match').count()), 'rerun and exact output');
+        console.log(
+            'Verified nested Pydantic inputs, constraints, JSON round trip, differences and a passing rerun.',
+        );
         await openExample('research');
         await click('#run');
         await frame.locator('#profile').check();
@@ -284,13 +385,30 @@ async function run() {
         await click('[data-tab=performance]');
         assert.match(await details(), /Traced Python heap/);
         assert.ok((await frame.locator('.allocation').count()) > 0);
+        assert.ok((await frame.locator('.visit-line').count()) > 0);
+        assert.ok((await frame.locator('.method').count()) > 0);
         await shot('performance');
+        await frame
+            .locator('.method')
+            .first()
+            .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await shot('methods');
+        await frame.locator('.method').first().click();
+        await until(
+            () =>
+                vscode.window.activeTextEditor?.document.fileName.endsWith('research.py') &&
+                vscode.window.activeTextEditor.document
+                    .lineAt(vscode.window.activeTextEditor.selection.start.line)
+                    .text.includes('def '),
+            'method source',
+        );
         await frame.locator('.allocation').first().click();
         await until(
             () => vscode.window.activeTextEditor?.document.fileName.endsWith('research.py'),
             'allocation source',
         );
         await click('#run');
+        await click('#input-json');
         await frame.locator('#input').fill('{"question":"unicorns"}');
         await click('#confirm');
         await until(

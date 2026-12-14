@@ -1769,3 +1769,598 @@ body[data-tab='architecture'] #details {
     background: var(--wash);
     font-weight: 600;
 }
+
+/* Typed test cases and structured values */
+#configure {
+    width: min(580px, 95vw);
+    padding: 0;
+    scroll-padding: 56px 0 70px;
+}
+#configure[open] {
+    animation: reveal-case 0.18s ease-out;
+}
+#request {
+    padding: 0 18px;
+}
+#request > .row:first-child,
+#request > .actions {
+    position: sticky;
+    z-index: 3;
+    background: var(--base);
+    padding: 12px 0;
+    gap: 8px;
+}
+#request > .row:first-child {
+    top: 0;
+    border-bottom: 1px solid var(--line);
+}
+#request > .actions {
+    bottom: 0;
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
+}
+#request #invalid {
+    color: var(--error);
+    margin: 0 auto 0 0;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+}
+#configure select {
+    max-width: 100%;
+}
+#payload {
+    margin: 14px 0;
+}
+#payload .editor {
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--pane);
+    overflow: hidden;
+}
+.editor-heading,
+.expect-row,
+.field-head,
+.field-switch,
+.field-tools,
+.value-tools,
+.case-actions {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+.editor-heading {
+    background: var(--wash);
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--line);
+}
+#expected-editor .editor-heading {
+    background: color-mix(in srgb, var(--violet) 10%, var(--pane));
+}
+.editor-heading strong {
+    font-size: 13px;
+}
+.model-name,
+.type-tag,
+.value-count {
+    font: 11px/1.5 var(--mono);
+    color: var(--mint);
+    overflow-wrap: anywhere;
+}
+.type-tag,
+.value-count {
+    color: var(--muted);
+}
+.field-switch {
+    margin-left: auto;
+    background: var(--base);
+    padding: 2px;
+    gap: 0;
+    border-radius: 6px;
+}
+.field-switch button,
+.value-tools button,
+.field-tools button,
+.remove-field,
+.fold-field {
+    min-height: 23px;
+    padding: 2px 6px;
+    font-size: 11px;
+}
+.field-switch [aria-pressed='true'] {
+    background: var(--raised);
+    color: var(--mint);
+    box-shadow: 0 1px 3px #0001;
+}
+.expect-row {
+    justify-content: space-between;
+    margin: 9px 0;
+    min-height: 28px;
+}
+#payload label {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+#payload input[type='checkbox'] {
+    accent-color: var(--mint);
+}
+.fields {
+    padding: 2px 12px 10px;
+}
+.fields .field-head {
+    margin: 9px 0 3px;
+    min-height: 19px;
+}
+.field-head strong {
+    font: 600 12px var(--mono);
+    overflow-wrap: anywhere;
+}
+.field-body .field-body {
+    border-left: 2px solid color-mix(in srgb, var(--mint) 30%, var(--line));
+    padding: 0 0 0 12px;
+}
+.field-body .field-body:focus-within {
+    border-color: var(--mint);
+}
+#payload .field-help {
+    display: block;
+    margin: 4px 0;
+    font-size: 11px;
+    color: var(--muted);
+}
+#payload .fields .nullable {
+    font: 11px var(--mono);
+    color: var(--muted);
+}
+#payload .fields .remove-field {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1;
+}
+#payload .fields .remove-field:hover {
+    color: var(--error);
+}
+#payload .fields .fold-field {
+    padding: 0 2px;
+    color: var(--mint);
+}
+#payload .fields textarea,
+#payload .fields input:not([type='checkbox']),
+#payload .fields select {
+    margin: 0;
+    padding: 5px 8px;
+    font: 12px/1.5 var(--mono);
+    min-height: 30px;
+    width: 100%;
+    background: var(--base);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    min-width: 0;
+}
+#payload .fields textarea {
+    resize: vertical;
+    min-height: 32px;
+    max-height: 300px;
+    field-sizing: content;
+}
+#payload .field-tools:has(> :not([hidden])) {
+    margin-top: 9px;
+}
+#payload .fields .field-tools select {
+    width: auto;
+    max-width: 100%;
+    border: 1px dashed var(--border);
+    color: var(--mint);
+    font: 12px var(--vscode-font-family, sans-serif);
+}
+#payload .fields .field-tools input {
+    flex: 1;
+}
+#payload .fields :is(input, textarea)[aria-invalid='true'] {
+    outline: 1px solid var(--error);
+}
+#payload .editor > textarea {
+    margin: 0;
+    max-height: 44vh;
+    border: 0;
+    padding: 11px;
+}
+#request .caution {
+    line-height: 1.45;
+}
+.inspector-value {
+    margin-top: 7px;
+    border-radius: 8px;
+    background: var(--pane);
+    border: 1px solid var(--line);
+    min-width: 0;
+}
+.inspector-value > summary {
+    padding: 8px 10px;
+    color: var(--fg);
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.inspector-value summary::marker {
+    color: var(--mint);
+}
+.inspector-value[open] > summary {
+    border-bottom: 1px solid var(--line);
+}
+.inspector-value .value-count {
+    float: right;
+    margin-left: 6px;
+    color: var(--muted);
+}
+.value-tools {
+    justify-content: flex-end;
+    gap: 2px;
+    padding: 3px 6px;
+}
+.value-tree,
+.json pre.raw-json {
+    padding: 2px 10px 10px;
+    font: 12px/1.5 var(--mono);
+    overflow-wrap: anywhere;
+    user-select: text;
+    max-height: min(480px, 48vh);
+    overflow: auto;
+}
+.json pre.raw-json {
+    border: 0;
+    margin: 0;
+}
+.value-row {
+    display: flex;
+    align-items: baseline;
+    gap: 4px 9px;
+    padding: 4px 0;
+    flex-wrap: wrap;
+}
+.value-row + .value-row {
+    border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+}
+.value-key {
+    color: var(--blue);
+}
+.value-row .value-key {
+    max-width: 100%;
+}
+.value-row .scalar,
+.value-row details {
+    flex: 1 1 80px;
+}
+.value-group {
+    margin: 2px 0 2px 4px;
+    padding-left: 9px;
+    border-left: 1px solid var(--border);
+}
+.value-group[open] {
+    border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+}
+.value-group summary,
+.long-text summary {
+    font: 12px/1.5 var(--mono);
+    margin: 4px 0;
+}
+.scalar {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.v-string {
+    color: var(--mint);
+}
+.v-number {
+    color: var(--amber);
+}
+.v-null,
+.v-undefined {
+    color: var(--muted);
+    font-style: italic;
+}
+.v-boolean {
+    color: var(--violet);
+}
+.case-actions {
+    margin: 10px 0;
+}
+.verdict {
+    --verdict: var(--mint);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 11px;
+    margin: 10px 0 4px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--verdict) 50%, var(--line));
+    background: color-mix(in srgb, var(--verdict) 8%, var(--base));
+}
+.verdict.mismatch {
+    --verdict: var(--amber);
+}
+.verdict strong {
+    color: var(--verdict);
+}
+.verdict small {
+    color: var(--muted);
+    font-size: 11px;
+}
+.case-diff {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 10px;
+    overflow-wrap: anywhere;
+    font: 12px var(--mono);
+}
+.case-diff code {
+    grid-column: 1/-1;
+    color: var(--blue);
+    margin: 3px 0;
+}
+@keyframes reveal-case {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .verdict,
+    .value-tree,
+    .field-body,
+    .value-group[open] > .value-row {
+        animation: reveal-case 0.19s ease-out;
+    }
+}
+@media (max-width: 420px) {
+    #request {
+        padding: 0 10px;
+    }
+    .field-body .field-body {
+        padding-left: 6px;
+    }
+    #request > .actions #invalid {
+        flex-basis: 100%;
+    }
+    #request > .actions {
+        flex-wrap: wrap;
+    }
+}
+
+/* Follow calls, browse templates and inspect field lineage. */
+.live-card,
+.state-detail,
+.template-card {
+    margin: 10px 0;
+    padding: 10px;
+    background: var(--pane);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.live-card {
+    background: var(--wash);
+    border-color: color-mix(in srgb, var(--mint) 42%, var(--line));
+}
+.live-card strong,
+.state-detail > div > strong {
+    color: var(--mint);
+    font-size: 12px;
+}
+.live-card strong::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    background: var(--mint);
+    border-radius: 50%;
+    margin-right: 7px;
+}
+.state-field > div,
+.state-counts {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+}
+.state-field > div small {
+    font-size: 11px;
+    color: var(--muted);
+    max-height: 34px;
+    overflow: hidden;
+}
+.state-field strong {
+    font: 12px var(--mono);
+    color: var(--blue);
+}
+.state-field .state-counts {
+    flex: none;
+    font: 11px var(--vscode-font-family, sans-serif);
+}
+.state-counts small {
+    font-size: 11px;
+}
+.state-counts b,
+.template-card summary::marker {
+    color: var(--mint);
+}
+.state-change {
+    border-left: 2px solid var(--mint);
+    padding: 0 0 7px 8px;
+}
+.template-card > summary {
+    margin: 0;
+    color: var(--fg);
+    font: 12px var(--mono);
+}
+.template-card > summary small {
+    display: block;
+    color: var(--muted);
+    font: 11px var(--vscode-font-family, sans-serif);
+    margin: 5px 0 0 13px;
+}
+.template-card p:not(.hint) {
+    white-space: pre-wrap;
+    max-height: 37vh;
+    overflow: auto;
+    line-height: 1.55;
+    padding: 10px 0;
+    font-size: 12px;
+    user-select: text;
+}
+.template-card mark {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 11%, transparent);
+    border-radius: 3px;
+}
+#details .repo-switch {
+    flex-wrap: wrap;
+}
+.repo-overview .field {
+    font-family: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .live-card strong::before {
+        animation: live-pulse 1.5s ease-in-out infinite;
+    }
+    .state-detail,
+    .repo-overview,
+    .template-card[open] p {
+        animation: reveal-case 0.18s ease-out;
+    }
+}
+@keyframes live-pulse {
+    50% {
+        box-shadow: 0 0 0 5px color-mix(in srgb, var(--mint) 18%, transparent);
+    }
+}
+
+.visit-chart,
+.method-card {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 9px 0;
+}
+.visit-chart .row {
+    padding-bottom: 6px;
+}
+.visit-line {
+    display: grid;
+    grid-template-columns: 30% minmax(0, 1fr) 61px;
+    gap: 7px;
+    align-items: center;
+    width: 100%;
+    padding: 1px;
+    font: 11px var(--mono);
+    text-align: left;
+}
+.visit-line > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.visit-line small {
+    font-size: 10px;
+    color: var(--muted);
+    text-align: right;
+}
+.visit-track {
+    background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 25%);
+    height: 15px;
+    position: relative;
+    overflow: hidden;
+}
+.visit-bar {
+    display: block;
+    position: absolute;
+    min-width: 3px;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 4px;
+    background: var(--mint);
+    transform-origin: 0 50%;
+}
+.visit-line:nth-child(odd) .visit-bar {
+    background: var(--blue);
+}
+.method-card {
+    padding: 6px 8px;
+}
+.method-card small {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.method-card strong {
+    font: 11px var(--mono);
+    color: var(--mint);
+}
+.method-card .method {
+    margin: 0 0 5px;
+}
+.perf-links {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+.perf-links button {
+    font-size: 11px;
+    min-height: 20px;
+    padding: 2px 6px;
+}
+.perf-links .icon {
+    width: 13px;
+    height: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .visit-bar {
+        animation: timeline-in 0.3s ease-out;
+    }
+}
+@keyframes timeline-in {
+    from {
+        transform: scaleX(0);
+    }
+}
+
+.schema-field div {
+    display: grid;
+    min-width: 0;
+    gap: 3px;
+}
+.schema-field div small {
+    color: var(--muted);
+    font-size: 11px;
+}
+.schema-field strong {
+    color: var(--blue);
+}
+.schema-field span.required {
+    color: var(--amber);
+}
+#request .caution {
+    margin: 8px 0;
+}
+#details .repo-filter {
+    border: 1px solid var(--border);
+    background: var(--pane);
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 12px;
+}
+#details .repo-filter:focus {
+    border-color: var(--mint);
+}
+#configure[open] .caution {
+    max-height: 65px;
+    overflow: auto;
+}

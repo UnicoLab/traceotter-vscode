@@ -14,6 +14,7 @@ nav = [
   { "Debugging" = [
     { "Explore a repository" = "architecture.md" },
     { "Trace a graph" = "graph.md" },
+    { "Test structured inputs" = "testing.md" },
     { "Evaluate retrieval" = "rag.md" },
     { "Follow agent handoffs" = "teams.md" },
     { "Pause and resume" = "interrupts.md" },

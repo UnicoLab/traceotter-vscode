@@ -107,7 +107,7 @@ class Studio {
             const buffers = {};
             for (const file of workspace.textDocuments) {
                 if (
-                    isSource(file) &&
+                    (isSource(file) || this.watched.has(file.uri.fsPath)) &&
                     file.isDirty &&
                     file !== doc &&
                     file.getText().length < 600000 &&
@@ -259,9 +259,14 @@ class Studio {
                 const graph = this.result?.graphs.find((g) => label(g) === m.target);
                 const runtime = this.runtime && label(this.runtime) === m.target ? this.runtime : undefined;
                 let point;
-                if (Number.isInteger(m.allocation)) {
+                if (Number.isInteger(m.method)) {
+                    const a = this.methods?.[m.method];
+                    if (a) point = { ...a, file: path.resolve(cwdOf(this.uri), a.file) };
+                } else if (Number.isInteger(m.allocation)) {
                     const a = this.allocations?.[m.allocation];
                     if (a) point = { ...a, file: path.resolve(cwdOf(this.uri), a.file) };
+                } else if (Number.isInteger(m.template)) {
+                    point = this.result?.templates?.[m.template];
                 } else if (Number.isInteger(m.resource)) {
                     point = (graph?.resources || this.result?.resources)?.[m.resource];
                 } else
@@ -327,6 +332,7 @@ class Studio {
         this.automatic = false;
         request.envNames = [...new Set((this.result?.resources || []).flatMap((r) => r.env))];
         this.allocations = [];
+        this.methods = [];
         const blockUnsaved = () => {
             if (this.stale || !this.result) throw Error('Wait for a fresh source preview or choose Refresh.');
             if (workspace.textDocuments.some((doc) => doc.isDirty && this.watched.has(doc.uri.fsPath)))
@@ -341,28 +347,44 @@ class Studio {
             blockUnsaved();
             const script = this.ctx.asAbsolutePath('python/runtime.py');
             const cwd = cwdOf(this.uri);
+            const onEvent = (event, resume) => {
+                if (event.type === 'paused' && !this.watched.has(event.file)) {
+                    // Debugpy resolves symlinks, including /private/var on macOS.
+                    const original = [...this.watched].find((f) => {
+                        try {
+                            return fs.realpathSync(f) === event.file;
+                        } catch {
+                            return false;
+                        }
+                    });
+                    if (original) event.file = original;
+                }
+                if (event.type === 'interrupt') this.resume = resume;
+                if (event.type === 'graph') this.runtime = event.graph;
+                if (event.type === 'profile') {
+                    this.allocations = event.allocations;
+                    this.methods = event.methods;
+                }
+                this.send(event);
+            };
             if (m.action === 'debug') {
-                await debug(folderOf(this.uri), cwd, python, script, request, this.ctx);
-                this.send({
-                    type: 'warning',
-                    message: 'Debugger started. Inspect breakpoints and output in VS Code.',
-                });
+                this.debugging = true;
+                // Let the debugger reuse the source editor group when it opens a frame.
+                await window.showTextDocument(this.uri, { viewColumn: this.origin, preview: false });
+                if (abort.signal.aborted) return;
+                await debug(folderOf(this.uri), cwd, python, script, request, this.ctx, onEvent);
             } else {
                 await invoke(python, script, request, {
                     cwd,
                     seconds: config(this.uri).get('timeoutSeconds', 180),
                     signal: abort.signal,
-                    onEvent: (event, resume) => {
-                        if (event.type === 'interrupt') this.resume = resume;
-                        if (event.type === 'graph') this.runtime = event.graph;
-                        if (event.type === 'profile') this.allocations = event.allocations;
-                        this.send(event);
-                    },
+                    onEvent,
                 });
             }
         } catch (e) {
             this.send({ type: 'error', message: e.message, fault: e.fault });
         } finally {
+            this.debugging = false;
             this.resume = undefined;
             this.job = undefined;
             this.send({ type: 'done' });
@@ -387,6 +409,7 @@ function activate(ctx) {
     }
     async function open(uri, action, automatic = false, preferred) {
         trusted();
+        if (automatic && [...panels.values()].some((panel) => panel.debugging)) return;
         if (!uri) {
             const active = [...panels.values()].find((s) => s.panel.active);
             if (active) return active.show(action);
@@ -516,6 +539,11 @@ function activate(ctx) {
                     name: 'support.py',
                 },
                 {
+                    label: 'Typed trail search',
+                    description: 'Edit a nested Pydantic request and check the response',
+                    name: 'trails.py',
+                },
+                {
                     label: 'Human approval',
                     description: 'Pause and resume an in-memory checkpoint',
                     name: 'approval.py',
@@ -576,7 +604,7 @@ function activate(ctx) {
     );
     listen(
         workspace.onDidChangeTextDocument((e) => {
-            if (!e.contentChanges.length || !isSource(e.document)) return;
+            if (!e.contentChanges.length) return;
             if (window.activeTextEditor?.document === e.document && !panels.has(e.document.uri.toString()))
                 active(window.activeTextEditor);
             for (const panel of panels.values())

@@ -16,6 +16,36 @@ const role = (file) =>
               ? 'Pipeline'
               : 'Project file';
 
+const groups = [
+    ['agents', 'Agent files', 'subgraph', (f) => f.targets.length > 0],
+    ['scenarios', 'Entry points', 'branch', (f) => /pipelines\/|langgraph\.json$/.test(f.path)],
+    ['prompts', 'Prompts', 'prompt', (f) => /(^|\/)prompts?([./_]|$)/i.test(f.path)],
+    ['packages', 'Packages', 'graph', (f) => f.path.endsWith('pyproject.toml')],
+    ['modules', 'Python modules', 'function', (f) => !f.targets.length && f.path.endsWith('.py')],
+];
+export function viewProject(project, mode = 'overview') {
+    project.query = '';
+    project.mode = mode;
+    if (mode === 'related') return focusProject(project, project.focus);
+    const nodes = [
+        {
+            id: 'overview',
+            name: project.name.length > 16 ? 'Workspace' : project.name,
+            subtitle: project.files.length + ' indexed files',
+            kind: 'graph',
+        },
+    ];
+    const edges = [];
+    project.sections = groups.map(([id, label, kind, filter]) => {
+        const count = project.files.filter(filter).length;
+        if (count) {
+            nodes.push({ id, kind, name: label, subtitle: count + ' file' + (count === 1 ? '' : 's') });
+            edges.push({ from: 'overview', to: id, conditional: true, label: '' });
+        }
+        return { id, label, count, filter };
+    });
+    project.graph = { kind: 'Architecture', nodes, edges };
+}
 export function focusProject(project, index) {
     project.focus = index;
     const file = project.files[index];
@@ -111,16 +141,15 @@ export function projectDetails(out, project, actions) {
     const results = el('div', 'repo-list');
     const tabs = el('div', 'repo-switch');
     for (const [label, mode] of [
-        ['Related', 'related'],
+        ['Overview', 'overview'],
+        ['File map', 'related'],
         ['Agents', 'agents'],
         ['All files', 'all'],
     ]) {
         const option = button(
             label,
             () => {
-                project.mode = mode;
-                filter.value = '';
-                search();
+                actions.viewProject(mode);
             },
             'repo-mode',
         );
@@ -197,14 +226,53 @@ export function projectDetails(out, project, actions) {
     if (active.packages.length) {
         details.append(el('h3', '', 'Other imports'), el('code', 'signature', active.packages.join(' · ')));
     }
+    const overview = el('div', 'repo-overview');
+    if (project.sections) {
+        const current = files[project.current];
+        const card = el('div', 'repo-current');
+        card.append(
+            el('small', '', 'Start here'),
+            el('strong', '', name(current)),
+            el('code', '', current.path),
+            button('Explore this file', () => actions.focusFile(project.current), 'primary', 'graph'),
+        );
+        overview.append(card, el('h3', '', 'Browse the repository'));
+        for (const section of project.sections) {
+            if (!section.count) continue;
+            const item = button(section.label, () => actions.viewProject(section.id), 'field');
+            item.append(el('span', '', section.count));
+            overview.append(item);
+        }
+        overview.append(
+            el(
+                'p',
+                'hint',
+                'Select a group to browse its files. Open a file map to trace imports, entry points and callers.',
+            ),
+        );
+        const inbound = project.links.filter(([, to]) => to === project.current);
+        if (inbound.length) {
+            overview.append(el('h3', '', 'Uses this agent'));
+            const incoming = el('div', 'repo-list');
+            renderList(
+                inbound.map(([id, , kind]) => ({ id, kind })),
+                incoming,
+                4,
+            );
+            overview.append(incoming);
+        }
+    }
     function search() {
         const q = filter.value.trim().toLowerCase();
         project.query = filter.value;
         results.replaceChildren();
-        const mode = project.mode || 'related';
+        const mode = project.mode || 'overview';
+        const section = project.sections?.find((g) => g.id === mode);
         for (const toggle of tabs.children)
             toggle.setAttribute('aria-pressed', String(!q && toggle.dataset.mode === mode));
         details.hidden = !!q || mode !== 'related';
+        overview.hidden = !!q || mode !== 'overview';
+        if (!q && (mode === 'related' || mode === 'overview')) return;
         const rows = [];
         files.forEach((file, id) => {
             if (
@@ -213,17 +281,13 @@ export function projectDetails(out, project, actions) {
                           .join(' ')
                           .toLowerCase()
                           .includes(q)
-                    : mode === 'all' || file.targets.length
+                    : mode === 'all' || section?.filter(file)
             )
                 rows.push({ id });
         });
         rows.sort((a, b) => files[a.id].path.localeCompare(files[b.id].path));
         results.append(
-            el(
-                'h3',
-                '',
-                (q ? 'Results' : mode === 'all' ? 'Project files' : 'Agent files') + ' · ' + rows.length,
-            ),
+            el('h3', '', (q ? 'Results' : section?.label || 'Project files') + ' · ' + rows.length),
         );
         renderList(rows, results);
     }
@@ -231,6 +295,6 @@ export function projectDetails(out, project, actions) {
     filter.onkeydown = (e) => {
         if (e.key === 'Enter') results.querySelector('.repo-item')?.click();
     };
-    out.append(filter, tabs, details, results);
+    out.append(filter, tabs, overview, details, results);
     search();
 }

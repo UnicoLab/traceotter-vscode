@@ -24,7 +24,7 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 
 </div>
 
-<span class="ot-note">Eight offline examples · No API key required</span>
+<span class="ot-note">Nine offline examples · No API key required</span>
 
 </div>
 <figure id="tour" class="ot-demo">
@@ -40,6 +40,8 @@ Follow a LangGraph or LangChain run from the first prompt to the last tool call.
 
 <div class="ot-cards" markdown="1">
 
+- [**Did the response match?**](testing.md) Edit a Pydantic request and check the returned fields.
+- [**How is the project organized?**](architecture.md) Explore entry points and follow file dependencies.
 - [**Why did it retry?**](graph.md) Compare two drafts, find the rejected one and follow the decision back to source.
 - [**Did retrieval help?**](rag.md) Trace a paragraph from chunking to the final prompt and measure recall at two.
 - [**Who took over?**](teams.md) Inspect a Deep Agents task, a swarm handoff and a supervisor delegation.

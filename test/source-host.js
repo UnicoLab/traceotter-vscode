@@ -27,7 +27,12 @@ class RoutingAgent:
         return plan
 `,
     );
-    write('prompts.json', '{}');
+    write(
+        'prompts.json',
+        JSON.stringify({
+            v1: { system: 'Route {text} to the right team.', user_template: 'Ticket {{ text }}' },
+        }),
+    );
     const pipeline = path.join(root, 'pipelines');
     fs.mkdirSync(pipeline, { recursive: true });
     fs.writeFileSync(
@@ -60,8 +65,27 @@ class RoutingAgent:
     const frame = await openAuto(path.join(dir, 'agent.py'), 'routing/agent.py');
     assert.match(await frame.locator('#details').innerText(), /normalize\(self, state: State\)/);
     assert.equal(await frame.locator('.edge').count(), 2);
+    await frame.locator('[data-tab=prompts]').click();
+    assert.match(await frame.locator('#details').innerText(), /Route .* to the right team/);
+    await frame.locator('.template-link').first().click();
+    await until(
+        () => vscode.window.activeTextEditor?.document.fileName.endsWith('prompts.json'),
+        'prompt source navigation',
+    );
     await frame.locator('[data-tab=architecture]').click();
     await frame.locator('.repo-filter').waitFor({ timeout: 30000 });
+    assert.ok(await frame.locator('.repo-overview').isVisible());
+    await frame.evaluate(() =>
+        Promise.all(
+            document
+                .getAnimations()
+                .filter((a) => a.effect.getTiming().iterations === 1)
+                .map((a) => a.finished.catch(() => {})),
+        ),
+    );
+    if (previews)
+        await frame.locator('body').screenshot({ scale: 'css', path: path.join(previews, 'overview.png') });
+    await frame.getByRole('button', { name: 'Explore this file' }).click();
     assert.match(await frame.locator('#details').innerText(), /contracts.py/);
     assert.match(await frame.locator('#details').innerText(), /routing.yaml/);
     if (previews)
@@ -70,7 +94,7 @@ class RoutingAgent:
             .screenshot({ scale: 'css', path: path.join(previews, 'architecture.png') });
     await frame.locator('.repo-filter').fill('contracts.py');
     await frame.locator('.repo-item:visible').first().click();
-    assert.match(await frame.locator('.repo-current').innerText(), /contracts.py/);
+    assert.match(await frame.locator('.repo-current:visible').innerText(), /contracts.py/);
     await frame.getByRole('button', { name: 'Open source', exact: true }).click();
     await until(
         () => vscode.window.activeTextEditor?.document.fileName.endsWith('contracts.py'),
@@ -79,6 +103,7 @@ class RoutingAgent:
     await frame.locator('[data-tab=node]').click();
     await frame.locator('#run').click();
     assert.equal(await frame.locator('#target').inputValue(), 'RoutingAgent()');
+    await frame.locator('#input-json').click();
     await frame.locator('#input').fill('{"text":"  welcome  "}');
     await frame.locator('#confirm').click();
     await until(
@@ -197,6 +222,7 @@ class DeskAgent(HostedAgent):
             assert.ok(total > 5);
             await view.locator('[data-tab=architecture]').click();
             await view.locator('.repo-filter').waitFor({ timeout: 30000 });
+            await view.getByRole('button', { name: 'Explore this file' }).click();
             assert.ok((await view.locator('.repo-context .repo-item').count()) > 0);
             console.log('Verified ' + total + ' navigable functions in a supplied host entry point.');
         }

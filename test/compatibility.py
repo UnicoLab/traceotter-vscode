@@ -82,6 +82,16 @@ def exercise(lane):
     print(lane, packages, flush=True)
     assert run("support", {})[-1]["output"]["attempts"] == 2
     assert "Rhône" in run("chain", {"city": "Lyon"}, "chain")[-1]["output"]
+    trails = run(
+        "trails", {"query": "lighthouse", "filters": {"terrain": "coast", "hours": 4}}
+    )
+    assert trails[-1]["output"]["total"] == 2
+    assert (
+        trails[0]["graph"]["inputs"]["properties"]["filters"]["properties"]["hours"][
+            "minimum"
+        ]
+        == 1
+    )
     events = run("research", {})
     assert [r["documents"]["total"] for r in events if r.get("documents")] == [6, 4, 2]
     assert run("approval", {}, resume=True)[-1]["output"]["approved"] is True

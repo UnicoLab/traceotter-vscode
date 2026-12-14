@@ -10,7 +10,7 @@ from pathlib import Path
 
 if __package__:
     from .resources import inspect_source, safe_strings
-    from . import call_graph, class_graphs, project_index, teams
+    from . import call_graph, class_graphs, project_index, teams, templates
 else:
     # -I -S excludes both the workspace and the bundled helpers from sys.path.
     sys.path.insert(0, str(Path(__file__).parent))
@@ -19,6 +19,7 @@ else:
     import call_graph
     import project_index
     import teams
+    import templates
 
 START, END = "__start__", "__end__"
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -296,6 +297,19 @@ class Scope:
             args = definition.args.posonlyargs + definition.args.args
             state = next((a.arg for a in args if a.arg not in ("self", "cls")), None)
             if fn:
+                first = next(
+                    (
+                        stmt
+                        for stmt in definition.body
+                        if not (
+                            isinstance(stmt, ast.Expr)
+                            and isinstance(stmt.value, ast.Constant)
+                            and isinstance(stmt.value.value, str)
+                        )
+                    ),
+                    definition,
+                )
+                row["breakLine"] = first.lineno - 1
                 row["description"] = (ast.get_docstring(definition) or "")[:1600]
                 row["signature"] = definition.name + "(" + code(definition.args) + ")"
                 if definition.returns:
@@ -449,7 +463,24 @@ class Scope:
             graph = self.new(
                 symbol, expr, "LangGraph" if name in BUILDERS else "Agent graph"
             )
-            self.set_schema(graph, arg(expr, 0, "state_schema") or self.state_type)
+            state = arg(expr, 0, "state_schema") or self.state_type
+            self.set_schema(graph, state)
+            if name in BUILDERS:
+                for direction in ("input", "output"):
+                    explicit = next(
+                        (
+                            kw.value
+                            for kw in expr.keywords
+                            if kw.arg in (direction, direction + "_schema")
+                        ),
+                        None,
+                    )
+                    model = class_graphs.contract(self, explicit or state)
+                    if model:
+                        # Graph state can include channels first populated by a later node.
+                        if not explicit:
+                            model.pop("required", None)
+                        graph[direction + "s"] = model
             return graph
         if self.owner or "agentomatic" in self.frameworks:
             name = {
@@ -540,6 +571,14 @@ class Scope:
             self.edge(graph, key, END, expr)
         graph["inferred"] = True
 
+    def io_types(self, target, fn):
+        if isinstance(fn, FUNCTIONS):
+            param = class_graphs.parameter(fn)
+            if param and param.annotation:
+                target["inputs"] = class_graphs.contract(self, param.annotation)
+            if fn.returns:
+                target["outputs"] = class_graphs.contract(self, fn.returns)
+
     def chain(self, symbol, expr):
         graph = self.new(symbol, expr, "LangChain")
 
@@ -585,10 +624,20 @@ class Scope:
                 or "lambda"
             )
             key = "step_" + str(len(graph["nodes"]) + 1)
-            row = self.node(graph, key, part)
+            source = part
+            if (
+                isinstance(value, ast.Call)
+                and self.name(value.func) == "RunnableLambda"
+            ):
+                source = arg(value, 0, "func") or part
+                name = short(source) or name
+            row = self.node(graph, key, source)
             if not row:
                 return previous
             row["name"] = label or name
+            self.io_types(row, self.symbols.get(short(source), (None,))[0])
+            if previous == [START] and not label and row.get("inputs"):
+                graph["inputs"] = row["inputs"]
             if row["prompts"] and row["kind"] == "prompt":
                 row["reads"] = sorted(
                     set(
@@ -601,8 +650,11 @@ class Scope:
                 self.edge(graph, parent, key, part, label)
             return [key]
 
-        for last in step(expr, [START]):
+        ends = step(expr, [START])
+        for last in ends:
             self.edge(graph, last, END, expr)
+        if len(ends) == 1 and graph["nodes"] and graph["nodes"][-1].get("outputs"):
+            graph["outputs"] = graph["nodes"][-1]["outputs"]
 
     def parse(self):
         if self.factory:
@@ -612,6 +664,7 @@ class Scope:
                     workflow = self.factory
                     graph = self.new(workflow.name, workflow, "LangGraph")
                     graph.update(factory=False, inferred=True)
+                    self.io_types(graph, workflow)
                     graph.pop("requiresArgs", None)
                     graph["nodes"] = [dict(id=START, name="Input", kind="input")]
                     self.node(graph, workflow.name, ast.Name(id=workflow.name))
@@ -671,7 +724,8 @@ class Scope:
             if fn in AGENTS:
                 self.agent(symbol, expr)
             elif (
-                fn
+                (fn == "RunnableLambda" and self.langchain)
+                or fn
                 in (
                     "RunnableSequence",
                     "RunnableBranch",
@@ -783,7 +837,15 @@ def preview(request):
     inventory = inspect_source(tree, file, graphs)
     for path, related in modules.items():
         inventory.extend(inspect_source(related, path, graphs))
-    return {"graphs": safe_strings(graphs), "watched": watched, "resources": inventory}
+    library, sidecars = templates.discover(
+        file, root, tree, modules, request.get("buffers", {}), graphs
+    )
+    return {
+        "graphs": safe_strings(graphs),
+        "watched": watched + sidecars,
+        "resources": inventory,
+        "templates": library,
+    }
 
 
 if __name__ == "__main__":

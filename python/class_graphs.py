@@ -6,6 +6,11 @@ import ast
 import json
 import re
 
+if __package__:
+    from .input_schema import contract
+else:
+    from input_schema import contract
+
 METHODS = (ast.FunctionDef, ast.AsyncFunctionDef)
 TYPED = {"GraphAgent", "LangGraphAgent", "ModelAgent", "BaseGraphAgent"}
 
@@ -49,15 +54,114 @@ def fields(scope, schema, visited=None):
     return result
 
 
-def contract(scope, annotation):
-    if annotation is None:
-        return None
-    attrs = fields(scope, annotation)
-    return {
-        "title": ast.unparse(annotation),
-        "properties": {k: {"annotation": t} for k, (t, _) in attrs.items()},
-        "required": [k for k, (_, required) in attrs.items() if required],
-    }
+def dictionary_hints(scope, method, model, state, reading):
+    """Offer optional suggestions, never make an inferred key mandatory."""
+    if model.get("properties") or model.get("type") not in (None, "object"):
+        return
+    props = {}
+    seen = set()
+
+    def scan(fn, depth):
+        arg = parameter(fn)
+        if not arg or fn in seen or depth > 2:
+            return
+        seen.add(fn)
+        aliases = {arg.arg}
+        casts = {
+            "str": "string",
+            "bool": "boolean",
+            "int": "integer",
+            "float": "number",
+            "list": "array",
+            "dict": "object",
+        }
+        hints = {}
+        for part in ast.walk(fn):
+            if isinstance(part, ast.Call):
+                cast = casts.get(scope.name(part.func))
+                if cast and part.args:
+                    for nested in ast.walk(part.args[0]):
+                        if (
+                            isinstance(nested, ast.Call)
+                            and getattr(nested.func, "attr", None) == "get"
+                        ):
+                            hints[nested] = cast
+            if isinstance(part, (ast.Assign, ast.AnnAssign)):
+                value = part.value
+                if (
+                    isinstance(value, ast.Call)
+                    and value.args
+                    and any(
+                        word in scope.name(value.func).lower()
+                        for word in ("flatten", "normalize", "copy", "dict", "unwrap")
+                    )
+                ):
+                    value = value.args[0]
+                if isinstance(value, ast.Name) and value.id in aliases:
+                    targets = (
+                        part.targets if isinstance(part, ast.Assign) else [part.target]
+                    )
+                    aliases.update(t.id for t in targets if isinstance(t, ast.Name))
+        for part in ast.walk(fn):
+            if len(props) >= 60:
+                break
+            if isinstance(part, ast.Return):
+                value = part.value
+                if not reading and isinstance(value, ast.Dict):
+                    for key in value.keys[:60]:
+                        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                            props[key.value] = state.get(key.value, {})
+                if (
+                    isinstance(value, ast.Call)
+                    and value.args
+                    and getattr(value.args[0], "id", None) in aliases
+                ):
+                    child = scope.symbols.get(scope.name(value.func), (None,))[0]
+                    if isinstance(child, METHODS):
+                        scan(child, depth + 1)
+            if not reading:
+                continue
+            if (
+                isinstance(part, ast.Call)
+                and part.args
+                and getattr(part.args[0], "id", None) in aliases
+                and re.search(
+                    r"(?:^|_)(?:pick|first|lookup|coalesce)(?:_|$)",
+                    scope.name(part.func),
+                )
+            ):
+                for candidate in part.args[1:12]:
+                    if (
+                        isinstance(candidate, ast.Constant)
+                        and isinstance(candidate.value, str)
+                        and candidate.value.isidentifier()
+                    ):
+                        props.setdefault(
+                            candidate.value, state.get(candidate.value, {})
+                        )
+            if isinstance(part, ast.Subscript) and isinstance(part.ctx, ast.Load):
+                owner, key = part.value, part.slice
+            elif (
+                isinstance(part, ast.Call)
+                and isinstance(part.func, ast.Attribute)
+                and part.func.attr == "get"
+                and part.args
+            ):
+                owner, key = part.func.value, part.args[0]
+            else:
+                continue
+            if (
+                isinstance(key, ast.Constant)
+                and isinstance(key.value, str)
+                and getattr(owner, "id", None) in aliases
+            ):
+                props[key.value] = state.get(key.value) or (
+                    {"type": hints[part]} if part in hints else {}
+                )
+
+    scan(method, 0)
+    if props:
+        model.update(type="object", properties=props, inferred=True)
 
 
 def bases(scope, cls):
@@ -162,8 +266,15 @@ def decorate(scope, graph, cls, methods, base, params, children):
                     if direction == "outputs"
                     else getattr(parameter(method), "annotation", None)
                 )
-                if ann:
-                    graph[direction] = contract(scope, ann)
+                graph[direction] = contract(scope, ann) or {}
+                state = (
+                    (contract(scope, params[0]) or {}).get("properties", {})
+                    if params
+                    else {}
+                )
+                dictionary_hints(
+                    scope, method, graph[direction], state, direction == "inputs"
+                )
     for node in graph["nodes"]:
         source = next(
             (f for f in methods.values() if f.lineno - 1 == node.get("line")), None

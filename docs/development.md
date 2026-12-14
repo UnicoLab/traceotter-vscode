@@ -37,8 +37,8 @@ These are the combinations exercised on 14 December 2026. Each CI run logs the v
 
 | Lane | Packages | Coverage |
 | --- | --- | --- |
-| Current | LangGraph 1.3.3, LangChain 1.6.0, LangChain Core 1.9.4 | Routes, chain, RAG, interrupt and tool calls |
-| Legacy | LangGraph 0.6.11, LangChain Core 0.3.79 | Routes, chain, RAG and interrupt |
+| Current | LangGraph 1.3.3, LangChain 1.6.0, LangChain Core 1.9.4 | Routes, typed requests, chain, RAG, interrupt and tool calls |
+| Legacy | LangGraph 0.6.11, LangChain Core 0.3.79 | Routes, typed requests, chain, RAG and interrupt |
 | Teams | Current set with Deep Agents 0.7.49, LangGraph Swarm 0.1.0 and LangGraph Supervisor 0.0.31 | Current tests plus three delegations |
 
 Run one environment with `npm run test:compat -- --lane latest`, `legacy` or `teams`. The current lane resolves independently of optional integrations. The separate `npm run test:compat -- --lane future` probe requires `langchain>1.9`. It needs a matching published package before it can verify that range. LangChain and LangChain Core have separate versions.

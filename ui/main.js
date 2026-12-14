@@ -1,6 +1,7 @@
 import { get, key, endpoint, duration, el, button } from './common';
-import { enrich, sample, neighborhood } from './model.cjs';
-import { focusProject } from './architecture';
+import { cases } from './editor';
+import { enrich, neighborhood } from './model.cjs';
+import { focusProject, viewProject } from './architecture';
 import { Canvas } from './canvas';
 import { inspect } from './inspector';
 import { references, diagnostics, decisions, recordBatch, handoffs, memberCalls } from './analysis.cjs';
@@ -26,13 +27,19 @@ const s = {
     busy: false,
 };
 let configured = '',
-    editing = '',
     pending = false;
 const canvas = new Canvas(select);
+const tests = cases();
+let submitted;
 const actions = {
     rescan() {
         s.project = { loading: true };
         send('architecture');
+        update();
+    },
+    viewProject(mode) {
+        if (!s.project?.files) return;
+        viewProject(s.project, mode);
         update();
     },
     focusFile(id) {
@@ -46,7 +53,16 @@ const actions = {
         send('openFile', { id, target, graph });
     },
     select,
+    follow() {
+        s.follow = !s.follow;
+        if (s.follow) {
+            s.call = null;
+            followCall();
+        }
+        update(true);
+    },
     configure,
+    retry: (baseline) => configure(s.lastAction || 'run', baseline, s.target),
     tab,
     replay,
     locate(id) {
@@ -101,6 +117,12 @@ const actions = {
     },
     clear() {
         clear();
+        tests.reset();
+        submitted = null;
+        get('payload')
+            .querySelectorAll('input,textarea')
+            .forEach((input) => (input.value = ''));
+        get('config').value = '{}';
         notice();
         update();
     },
@@ -127,12 +149,21 @@ function title() {
           ].join('  ·  ')
         : 'Source preview';
     get('subtitle').textContent = s.busy
-        ? { load: 'Loading', run: 'Running', debug: 'Starting debugger' }[s.busy] + ' ' + s.target + '…'
+        ? { load: 'Loading', run: 'Running', debug: 'Debugging' }[s.busy] + ' ' + s.target + '…'
         : label;
+    if (s.paused)
+        get('subtitle').textContent =
+            'Paused · ' + s.paused.file.split(/[\\/]/).at(-1) + ' · L' + (s.paused.line + 1);
     get('subtitle').title = label;
 }
 function clear() {
     stopReplay();
+    s.test = null;
+    s.paused = null;
+    s.follow = true;
+    s.fieldQuery = '';
+    s.fieldMode = 'all';
+    s.templateQuery = '';
     s.batches = [];
     s.batch = null;
     s.docQuery = '';
@@ -156,10 +187,14 @@ function update(preserve = false) {
         get('playback').hidden = get('visits').hidden = true;
         if (s.project?.graph) {
             if (canvas.graph !== s.project.graph) canvas.draw(s.project.graph);
-            canvas.highlight(String(s.project.focus), null, []);
-            get('subtitle').textContent = 'Architecture · ' + s.project.files[s.project.focus].path;
+            const fileMap = s.project.mode === 'related';
+            canvas.highlight(fileMap ? String(s.project.focus) : s.project.mode, null, []);
+            get('subtitle').textContent =
+                'Architecture · ' + (fileMap ? s.project.files[s.project.focus].path : s.project.name);
             get('legend').hidden = true;
-            get('counts').textContent = s.project.graph.nodes.length + ' files in view';
+            get('counts').textContent = fileMap
+                ? s.project.graph.nodes.length + ' files in view'
+                : s.project.files.length + ' files · ' + s.project.links.length + ' links';
         }
         if (!(preserve && get('details').contains(document.activeElement))) inspect(s, actions, preserve);
         return;
@@ -189,7 +224,7 @@ function update(preserve = false) {
     get('rag-count').hidden = !s.batches.length;
     get('rag-count').textContent = s.batches.length;
     get('replay').disabled = !!s.busy || !s.calls.length;
-    canvas.highlight(s.selected, s.field, s.projected, seen, s.replaying ? s.selected : null);
+    canvas.highlight(s.selected, s.field, s.projected, seen, s.replaying ? s.selected : null, !!s.paused);
     drawVisits(onTeam);
     get('badge').textContent = s.calls.length;
     get('badge').hidden = !s.calls.length;
@@ -266,6 +301,7 @@ function tab(name) {
 function chooseCall(call, replaying = false) {
     if (!replaying) stopReplay();
     s.call = call;
+    if (s.busy && call) s.follow = false;
     const id = s.summary && s.diagram === s.summary && call?.agent ? call.agent : call?.node;
     if (id && canvas.cards.has(id)) {
         s.selected = id;
@@ -275,7 +311,9 @@ function chooseCall(call, replaying = false) {
     if (replaying) canvas.focus(id);
 }
 function select(id, reveal = false) {
-    if (s.tab === 'architecture' && s.project?.graph) return actions.focusFile(Number(id));
+    if (s.busy) s.follow = false;
+    if (s.tab === 'architecture' && s.project?.graph)
+        return s.project.mode === 'related' ? actions.focusFile(Number(id)) : actions.viewProject(id);
     s.selected = id;
     s.call = null;
     if (reveal) canvas.reveal(id);
@@ -315,7 +353,14 @@ function show(graph, reset) {
         notice(graph.issues.map((i) => 'L' + (i.line + 1) + ' · ' + i.message).join('\n'));
     update(same);
 }
-function configure(action) {
+function sourceFor(target) {
+    return key(s.graph) === target ? s.graph : s.sources.find((g) => key(g) === target);
+}
+get('target').onchange = () => {
+    const target = get('target').value.trim();
+    if (!tests.has(target)) tests.open(target, sourceFor(target));
+};
+function configure(action, baseline, previous) {
     if (action === 'architecture') return tab('architecture');
     if (s.tab === 'architecture') tab('node');
     if (s.busy || get('configure').open) return;
@@ -323,14 +368,9 @@ function configure(action) {
     const label = { load: 'Load runtime graph', run: 'Run agent', debug: 'Debug agent' }[action];
     get('action-title').textContent = label;
     get('confirm').textContent = label;
-    const target = s.graph?.sourceOnly ? '' : key(s.graph) || s.preferred || '';
+    const target = previous || (s.graph?.sourceOnly ? '' : key(s.graph) || s.preferred || '');
     get('target').value = target;
-    if (editing !== target || !editing) {
-        get('input').value = sample(s.graph);
-        get('config').value = '{}';
-        get('interactive').checked = s.graph?.schema === 'Approval';
-        editing = target;
-    }
+    tests.open(target, sourceFor(target), baseline);
     get('payload').hidden = action === 'load';
     get('interactive-group').hidden = action !== 'run';
     get('profiling').hidden = get('overhead').hidden = action !== 'run';
@@ -350,7 +390,25 @@ function configure(action) {
             ? 'Use the VS Code debugger to inspect breakpoints.'
             : 'Only continue with code you trust.');
     get('configure').showModal();
-    get(action === 'load' || !target ? 'target' : 'input').focus();
+    get('configure').scrollTop = 0;
+    if (action === 'load' || !target) get('target').focus();
+    else tests.focus();
+}
+function followCall() {
+    if (!s.follow || !s.busy || s.tab === 'architecture') return;
+    const node = s.graph?.nodes.find(
+        (n) =>
+            s.paused &&
+            n.file === s.paused.file &&
+            n.line <= s.paused.line &&
+            (n.end ?? n.line) >= s.paused.line,
+    );
+    const visit = s.calls.findLast((c) => c.duration == null && c.node && canvas.cards.has(c.node));
+    const id = node?.id || visit?.node;
+    if (id && canvas.cards.has(id) && id !== s.selected) {
+        s.selected = id;
+        canvas.reveal(id);
+    }
 }
 function busy(action) {
     s.busy = action;
@@ -366,6 +424,7 @@ function handle(m) {
             notice();
             s.sources = m.graphs;
             s.resources = m.resources || [];
+            s.templates = m.templates || [];
             s.limits = m.limits || {};
             get('file').textContent = m.file;
             get('file').title = m.relative || m.file;
@@ -419,7 +478,10 @@ function handle(m) {
         }
         case 'architecture':
             s.project = m.project;
-            if (s.project.files) focusProject(s.project, s.project.current);
+            if (s.project.files) {
+                focusProject(s.project, s.project.current);
+                viewProject(s.project);
+            }
             if (s.tab === 'architecture') update();
             break;
         case 'focusTarget': {
@@ -444,17 +506,21 @@ function handle(m) {
             s.target = m.target;
             busy(m.action);
             notice();
-            if (m.action !== 'debug') clear();
-            if (m.action === 'run') tab('trace');
+            clear();
+            if (m.action !== 'load') {
+                s.test = { expectation: submitted?.expectation, schema: submitted?.schema };
+                s.lastAction = m.action;
+                tab('trace');
+            }
+            submitted = null;
             update();
             break;
         case 'graph': {
             const source = s.sources.find((g) => key(g) === key(m.graph));
             const graph = enrich(m.graph, source);
-            if (s.busy === 'load' && get('input').value === '{}') get('input').value = sample(graph);
             get('scope').value = key(graph);
             show(graph, false);
-            if (s.busy === 'run') tab('trace');
+            if (s.busy === 'run' || s.busy === 'debug') tab('trace');
             break;
         }
         case 'interrupt':
@@ -490,18 +556,30 @@ function handle(m) {
                 get('ref-error').textContent = '';
             }
             break;
+        case 'paused':
+            s.paused = m;
+            followCall();
+            update(true);
+            break;
+        case 'continued':
+            s.paused = null;
+            schedule();
+            break;
         case 'start':
             s.calls.push(m);
             s.byId.set(m.id, m);
+            followCall();
             schedule();
             break;
         case 'finish':
             if (s.byId.has(m.id)) Object.assign(s.byId.get(m.id), m);
             if (m.documents) recordBatch(s, m);
+            followCall();
             schedule();
             break;
         case 'result':
             s.result = m;
+            if (s.test) s.test.input = m.submitted;
             schedule();
             break;
         case 'warning':
@@ -509,7 +587,7 @@ function handle(m) {
             break;
         case 'error':
             s.fault = m.fault;
-            if (s.busy === 'run' || s.busy === 'load') {
+            if (s.busy) {
                 s.error = m.message;
                 for (const c of s.calls)
                     if (c.duration == null) {
@@ -522,6 +600,7 @@ function handle(m) {
             break;
         case 'done':
             get('resume').close();
+            s.paused = null;
             busy(false);
             update(true);
             break;
@@ -575,15 +654,14 @@ get('request').onsubmit = (e) => {
             !/^[_\p{ID_Start}][_\p{ID_Continue}]*(\(\))?$/u.test(target)
         )
             throw Error('Use a variable name or a factory such as build().');
-        const input = configured === 'load' ? null : JSON.parse(get('input').value);
         const config = JSON.parse(get('config').value);
         if (!config || Array.isArray(config) || typeof config !== 'object' || 'callbacks' in config)
             throw Error('Use a JSON object for config, without callbacks.');
-        editing = target;
+        submitted = configured === 'load' ? null : tests.collect(target);
         send('execute', {
             action: configured,
             target,
-            input,
+            input: submitted?.input ?? null,
             config,
             profile: get('profile').checked,
             interactive: get('interactive').checked,

@@ -22,11 +22,12 @@ from itertools import islice
 
 if __package__:
     from .resources import redact, safe_strings
-    from . import class_runtime
+    from . import class_runtime, input_schema
     from . import observations as obs
 else:
     from resources import redact, safe_strings
     import class_runtime
+    import input_schema
     import observations as obs
 
 
@@ -76,11 +77,13 @@ def clean(value, depth=0, budget=None):
         return result
     try:
         if hasattr(value, "model_dump"):
-            return clean(
-                value.model_dump(mode="python", exclude_none=True), depth + 1, budget
-            )
+            try:
+                contents = value.model_dump(mode="json")
+            except (TypeError, ValueError):
+                contents = value.model_dump(mode="python")
+            return clean(contents, depth + 1, budget)
         if callable(getattr(value, "dict", None)) and hasattr(value, "__fields__"):
-            return clean(value.dict(exclude_none=True), depth + 1, budget)
+            return clean(value.dict(), depth + 1, budget)
         if dataclasses.is_dataclass(value):
             return clean(
                 {f.name: getattr(value, f.name) for f in dataclasses.fields(value)},
@@ -224,19 +227,62 @@ async def target(request, stack):
     return value
 
 
+def annotated_model(value, direction):
+    """Only materialize explicitly declared Pydantic inputs. Graph schemas describe wire data."""
+    method = getattr(value, "ainvoke", None) or getattr(value, "invoke", None)
+    if type(value).__name__ == "RunnableLambda":
+        method = getattr(value, "afunc", None) or getattr(value, "func", None)
+    try:
+        signature = inspect.signature(method)
+        if direction == "input":
+            annotation = next(iter(signature.parameters.values())).annotation
+        else:
+            annotation = signature.return_annotation
+        if isinstance(annotation, str):
+            # Never eval a postponed annotation.
+            annotation = getattr(method, "__globals__", {}).get(annotation.strip("\"'"))
+        if inspect.isclass(annotation) and any(
+            t.__name__ == "BaseModel" and t.__module__.startswith("pydantic.")
+            for t in annotation.__mro__
+        ):
+            return annotation
+    except (TypeError, ValueError, StopIteration, AttributeError):
+        pass
+    return None
+
+
+def typed_payload(value, payload):
+    model = annotated_model(value, "input")
+    if model is None:
+        return payload
+    validate = getattr(model, "model_validate", None) or model.parse_obj
+    try:
+        return validate(payload)
+    except ValueError as exc:
+        # Pydantic's default message may repeat the entire input.
+        errors = exc.errors() if hasattr(exc, "errors") else []
+        details = [
+            ".".join(map(str, e.get("loc", ()))) + " · " + e.get("type", "invalid")
+            for e in errors[:8]
+        ]
+        raise ValueError(
+            f"{model.__name__} input validation failed. " + ", ".join(details)
+        ) from None
+
+
 def schema(data, direction):
     try:
         getter = getattr(data, f"get_{direction}_jsonschema", None)
         if callable(getter):
             full = getter()
         else:
-            model = getattr(data, f"get_{direction}_schema")()
+            getter = getattr(data, f"get_{direction}_schema", None)
+            model = getter() if callable(getter) else annotated_model(data, direction)
+            if model is None:
+                return None
             full = (getattr(model, "model_json_schema", None) or model.schema)()
-        # Message union schema definitions can dwarf the graph.
-        return clean(
-            {k: v for k, v in full.items() if k not in ("$defs", "definitions")},
-            budget=[5000],
-        )
+        if isinstance(full, dict):
+            return clean(input_schema.inline_refs(full), budget=[24000])
     except Exception:
         return None
 
@@ -383,7 +429,7 @@ def describe(value, request):
     return graph
 
 
-def callback(emit, graph):
+def callback(emit, graph, nested=False):
     try:
         from langchain_core.callbacks import BaseCallbackHandler
     except ImportError:
@@ -409,6 +455,14 @@ def callback(emit, graph):
             )
             parent = str(kw.get("parent_run_id") or "")
             node = meta.get("langgraph_node")
+            if nested:
+                # The SDK already supplies task boundaries. Only add the inner
+                # LangChain models, tools and retrievers that it doesn't report.
+                if kind not in ("model", "tool", "retriever"):
+                    return
+                current = class_runtime.ACTIVE_NODE.get()
+                if current:
+                    node, parent = current
             # X-ray subgraphs prefix inner node IDs with their outer graph path.
             namespace = meta.get("langgraph_checkpoint_ns") or ""
             if node and "|" in namespace:
@@ -706,10 +760,33 @@ async def execute_target(request, emit, reader, stack):
         raise TypeError("This target does not accept a runnable config.")
     profile = None
     handler = None
-    if request["action"] == "run":
-        if isinstance(value, (class_runtime.Agentomatic, class_runtime.Hub)):
+    if request["action"] in ("run", "debug"):
+        adapted = isinstance(value, (class_runtime.Agentomatic, class_runtime.Hub))
+        if adapted:
             value.visits = class_runtime.Visits(emit, clean, MAX_VISITS)
-        elif accepts_config:
+        if not accepts_config:
+            # Some SDKs invoke a LangChain model without accepting RunnableConfig.
+            # Register only in this worker's execution context, if supported.
+            try:
+                from contextvars import ContextVar
+                from langchain_core.tracers.context import register_configure_hook
+
+                hook = ContextVar("traceotter_callbacks", default=None)
+                handler = callback(
+                    emit, graph or {"nodes": [], "kind": ""}, nested=True
+                )
+                register_configure_hook(hook, True)
+                stack.callback(hook.reset, hook.set(handler))
+            except (ImportError, AttributeError, TypeError, ValueError):
+                handler = None
+            if not adapted:
+                emit(
+                    dict(
+                        type="warning",
+                        message="No config parameter. Trace coverage depends on available model callbacks.",
+                    )
+                )
+        else:
             try:
                 handler = callback(emit, graph or {"nodes": [], "kind": ""})
                 config["callbacks"] = [handler]
@@ -720,20 +797,15 @@ async def execute_target(request, emit, reader, stack):
                         message="Callback API unavailable. Showing final output and process metrics.",
                     )
                 )
-        else:
-            emit(
-                dict(
-                    type="warning",
-                    message="No config parameter. Showing final output and process metrics.",
-                )
-            )
-        profile = obs.Profile(emit, request.get("profile") is True)
-        profile.begin()
+        if request["action"] == "run":
+            profile = obs.Profile(emit, request.get("profile") is True)
+            profile.begin()
     start = time.perf_counter()
     if handler:
         handler.start = start
     try:
-        payload = request["input"]
+        submitted = clean(request["input"])
+        payload = typed_payload(value, request["input"])
         if reader:
             settings = config.setdefault("configurable", {})
             settings.setdefault("thread_id", "traceotter-" + str(uuid.uuid4()))
@@ -768,6 +840,7 @@ async def execute_target(request, emit, reader, stack):
         dict(
             type="result",
             output=clean(result),
+            submitted=submitted,
             paused=bool(pending),
             duration=round(elapsed, 2),
         )
@@ -775,7 +848,7 @@ async def execute_target(request, emit, reader, stack):
 
 
 def main():
-    reader = None
+    reader = stream = None
     interactive = sys.argv[1:] == ["--interactive"]
     debug = len(sys.argv) > 1 and not interactive
     if debug:
@@ -785,7 +858,27 @@ def main():
         finally:
             file.unlink(missing_ok=True)
 
+        if request.get("streamEvents"):
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            fd = os.open(file.with_name("events.jsonl"), flags, 0o600)
+            stream = os.fdopen(fd, "w", encoding="ascii")
+        lock = threading.Lock()
+        size = 0
+
         def emit(event):
+            nonlocal size
+            if stream:
+                with lock:
+                    line = json.dumps(event, ensure_ascii=True, allow_nan=False) + "\n"
+                    size += len(line)
+                    if size <= 24 * 1024 * 1024 or event["type"] == "result":
+                        stream.write(line)
+                        stream.flush()
+                    elif size - len(line) <= 24 * 1024 * 1024:
+                        stream.write(
+                            '{"type":"warning","message":"Debug trace exceeded 24 MB. Further calls are hidden."}\n'
+                        )
+                        stream.flush()
             if event["type"] == "result":
                 print(json.dumps(event["output"], ensure_ascii=False, indent=2))
     else:
@@ -826,6 +919,9 @@ def main():
             )
         )
         sys.exit(1)
+    finally:
+        if debug and stream:
+            stream.close()
 
 
 if __name__ == "__main__":

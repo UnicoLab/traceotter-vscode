@@ -25,9 +25,20 @@ Why did the agent retry? Did the right document reach the prompt? Which tool han
 3. **Open the Command Palette** with Ctrl+Shift+P or ⇧⌘P. Choose **TraceOtter: Create Offline Example → Support workflow**. Save the file, select **Run**, and accept the suggested input.
 4. **Select `draft_reply`** and compare visits **#1** and **#2**. The second answer includes “30 days”. Open **Routes** to see how `review` sent the first draft back.
 
-The eight examples use local fixtures and scripted responses. You don’t need an API key or a tracing account. For your own project, choose **TraceOtter: Show Agent Graph** or **TraceOtter: Open Agent from Workspace**.
+The nine examples use local fixtures and scripted responses. You don’t need an API key or a tracing account. For your own project, choose **TraceOtter: Show Agent Graph** or **TraceOtter: Open Agent from Workspace**.
 
 > **Before running your code** · Source preview reads the editor buffer without importing your project. **Load** executes imports and factories. **Run**, **Debug** and **Resume** can call real services, incur costs or change data. Use a test environment and [review what gets captured](docs/privacy.md).
+
+## 🧪 Test a structured request
+
+Choose **TraceOtter: Create Offline Example → Typed trail search**. Search for `lighthouse` on the `coast` with a four-hour limit. Expect one result. When two trails come back, expand `matches` to see why. Choose **Edit & rerun** and shorten the walk to two hours.
+
+| **Build the request** | **Inspect the difference** |
+| --- | --- |
+| [![Pydantic request with nested filters and a check for one result](docs/structured.png)](docs/structured.png) | [![Trace flags a count mismatch and lists the two matching walks](docs/output.png)](docs/output.png) |
+| Use typed fields, add optional keys and switch to JSON. | Check selected fields or pin the response for an exact comparison. |
+
+[Try the walkthrough →](docs/testing.md) · [Follow a breakpoint →](docs/graph.md#stop-inside-python) · [Inspect slow methods →](docs/performance.md)
 
 ## 🗺️ Find an agent in a monorepo
 
@@ -44,6 +55,8 @@ TraceOtter recognizes class builders, typed graph methods, Agentomatic and Agent
 
 | If you’re asking… | Start here |
 | --- | --- |
+| What changed in my state? | [Filter changed fields](docs/testing.md#follow-state-across-visits) and jump to the visit that produced a value. |
+| Where does this prompt come from? | [Search local templates](docs/graph.md#find-a-prompt-in-a-package) and compare them with captured messages. |
 | Why does a node run twice? | [Replay the trace](docs/graph.md), compare state updates and jump to Python breakpoints. |
 | Where did this answer come from? | [Inspect chunks, ranks and scores](docs/rag.md), then measure recall with your own reference IDs. |
 | Which agent took over? | [Follow Deep Agents, swarms and supervisors](docs/teams.md) through their handoff calls. |
