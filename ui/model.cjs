@@ -35,7 +35,7 @@ function enrich(graph, source) {
         ...source.fields,
         ...graph.fields.filter((f) => !source.fields.some((x) => x.name === f.name)),
     ];
-    return { ...graph, fields, nodes, edges, schema: source.schema };
+    return { ...graph, fields, nodes, edges, schema: source.schema, resources: source.resources || [] };
 }
 function sample(graph) {
     const input = {};
@@ -43,7 +43,11 @@ function sample(graph) {
     if (names.includes('messages')) input.messages = [{ role: 'user', content: 'Hello' }];
     else if (names.includes('question'))
         input.question =
-            graph.schema === 'Ticket' && names.includes('attempts') ? 'Can I return my order?' : '';
+            graph.schema === 'Research' && names.includes('reranked')
+                ? 'How do I return a defective item?'
+                : graph.schema === 'Ticket' && names.includes('attempts')
+                  ? 'Can I return my order?'
+                  : '';
     else if (graph?.kind === 'LangChain') {
         for (const name of graph.nodes.find((n) => n.kind === 'prompt')?.reads || names) input[name] = '';
     } else for (const name of graph?.inputs?.required || []) input[name] = '';

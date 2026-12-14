@@ -1,82 +1,149 @@
-# Agent Graph Studio for VS Code
+# TraceOtter for VS Code
 
-Explore a Python agent beside its source, then run it to see which branches it took, what each node returned and what reached the model. The extension works with LangGraph and LangChain. It runs locally and has no FlowyML dependency.
+Trace a Python agent from the question it received to the documents it retrieved, the tools it called and the answer it returned. TraceOtter combines a live source preview, local execution, call replay and Python breakpoints. It works independently of FlowyML.
 
-![A support agent with a retry loop, two visits to draft_reply, and its prompt templates](docs/studio.png)
+![A policy search with SQLite results, reranked document IDs and retrieval quality at k=2](docs/rag.png)
 
-## Try a complete workflow
+## Start with a working example
 
-1. Install `dist/agent-graph-studio.vsix` using **Extensions → … → Install from VSIX**. Open a trusted Python workspace in desktop VS Code.
-2. Select your project interpreter with **Python: Select Interpreter** or set `agentGraph.pythonPath`. The source preview uses the Python standard library. Use Python 3.10 or later. To run the examples, install `langchain` and `langgraph` in the selected environment.
-3. Run **Agent Graph Studio: Create Offline Example** from the Command Palette, pick **Support workflow** and save the file. You can also open `examples/support.py` from this repository and click **Show agent graph** above the builder.
-4. Choose **Run** and confirm the suggested input `{"question":"Can I return my order?"}`. Select `draft_reply` and click its second recorded visit. The first reply omitted the return window. The review routed it back for a second draft.
-5. Open **Prompts** to compare the rendered messages and responses. Run again with `{"question":"Help!"}` to take the handoff branch and skip the model.
+1. Choose **Extensions → … → Install from VSIX** and select `dist/traceotter.vsix`. The extension ID remains `UnicoLab.agent-graph-studio` so an existing Agent Graph Studio install can upgrade in place.
+2. Open a trusted Python project in desktop VS Code. Use **Python: Select Interpreter** or set `agentGraph.pythonPath`. The source reader needs Python 3.10 or later and its standard library. The offline examples use `langchain` and `langgraph`. Team examples need the additional packages listed below.
+3. Choose **TraceOtter: Create Offline Example** and select **SQLite retrieval and reranking**. Save the Python file, click **Run** and confirm the suggested question.
+4. In **RAG**, switch from **Retrieval** to **Rerank**. Expand `returns:1` to see why it moved from position 3 to 2. Choose **Open source chunk** to inspect the original paragraph and offsets.
+5. Choose **Add references** and paste the following JSON. The reference editor also accepts a local JSON file such as `examples/references.json`.
 
-The bundled examples use scripted responses and local Python tools. They need no account, API key or hosted service.
+```json
+[
+  {
+    "query": "How do I return a defective item?",
+    "relevant": ["returns:1", "warranty:1"],
+    "k": 2
+  }
+]
+```
 
-| Example | Target | What to inspect |
-| --- | --- | --- |
-| `examples/support.py` | `agent` | A LangGraph workflow with a conditional route, async node and retry |
-| `examples/tool_agent.py` | `agent` | A LangChain `create_agent` loop with an order lookup tool |
-| `examples/chain.py` | `chain` | A prompt, chat model and output parser connected by Python's pipe operator. Try `{"city":"Lyon"}` |
+With those judgments, recall at two in this example improves from 50% to 100%. Change the cutoff without invoking the agent again. Run with `{"question":"unicorns"}` to see an empty result, a warning and a different route.
 
-## Use an existing project
+## See the graph as you work
 
-Open a Python file and run **Agent Graph Studio: Show Agent Graph**. The command also appears in Explorer's context menu. **Open Agent from Workspace** lists declared Python targets from [LangGraph project files](https://docs.langchain.com/oss/python/langgraph/application-structure) before other Python files. Use the selector above the graph when a file contains several definitions.
+Run **TraceOtter: Show Agent Graph** from a Python editor or its Explorer context menu. **Toggle Automatic Graph Preview** opens a preview beside recognized agents when you open their files. **Open Agent from Workspace** prioritizes locally indexed targets in [langgraph.json](https://docs.langchain.com/oss/python/langgraph/application-structure). Select a different graph from the toolbar when the file defines several.
 
-| Action | What happens |
+| Control | Behavior |
 | --- | --- |
-| **Show Agent Graph** | Parses the current editor buffer and directly imported local functions without importing your project. Edits refresh the preview. The Problems panel reports visible missing and duplicate nodes. |
-| **Load** | Imports the saved module, calls the selected factory if applicable, and inspects the [runnable graph](https://reference.langchain.com/python/langchain-core/runnables/base/Runnable/get_graph) and available input and output schemas. An uncompiled builder is compiled. |
-| **Run** | Imports the saved code in a fresh process, invokes it once with JSON input and optional runnable config, and streams [LangChain callback events](https://reference.langchain.com/python/langchain-core/callbacks/base/BaseCallbackHandler) to the inspector. Stop interrupts the local worker. |
-| **Debug** | Launches a separate invocation under Microsoft's Python Debugger. Set a breakpoint in the Python editor, then inspect variables, the stack and Debug Console. Use VS Code's Stop control to end a debug session. |
-| **Refresh** | Returns to the source preview and clears the trace. |
+| Source preview | Parses the unsaved editor buffer and directly imported local functions in isolated Python. It does not import the project. The Problems panel reports visible missing and duplicate nodes. |
+| Load | Imports the saved module, calls the selected factory if applicable, and asks for its [runnable graph](https://reference.langchain.com/python/langchain-core/runnables/base/Runnable/get_graph), schemas and visible subgraphs. An uncompiled builder is compiled. |
+| Run | Invokes saved code in a fresh process with JSON input and optional runnable config. Streams [callbacks](https://reference.langchain.com/python/langchain-core/callbacks/base/BaseCallbackHandler) and process measurements. Stop interrupts the worker. |
+| Debug | Launches a separate invocation in Microsoft's Python Debugger. Set Python breakpoints, then use Variables, Call Stack and Debug Console. End it with VS Code's Stop control. |
+| Replay | Walks recorded visits, including loops, without rerunning code. Select a visit chip or scrub individual nested calls with the slider. |
+| Refresh | Clears the latest trace and returns to source. |
 
-**Load**, **Run** and **Debug** open a form before they execute. Use a module variable such as `agent` or `chain`, or a zero-argument factory such as `make_agent()`. Async factories are supported. You can type a target even if the source preview is empty. Wrap constructors with required arguments in a zero-argument function. Keep script entry points under an `if __name__ == "__main__"` guard.
+Use a module variable such as `agent` or `chain`, or a zero-argument factory such as `make_agent()`. Async factories are supported. Type a target directly if source preview cannot infer it. Wrap constructors with required arguments in a zero-argument function. Keep script entry points under an `if __name__ == "__main__"` guard.
 
-The input may be any JSON value. A chat agent often takes `{"messages":[{"role":"user","content":"Track my order"}]}`. For a checkpointer, try `{"configurable":{"thread_id":"local-demo"},"recursion_limit":25}` in **Runnable config**. In-memory checkpoints disappear with the worker. A persistent checkpointer can retain state across runs.
+The input may be any JSON value. A chat agent often takes `{"messages":[{"role":"user","content":"Track my order"}]}`. For an agent with a checkpointer, try `{"configurable":{"thread_id":"local-demo"},"recursion_limit":25}` in **Runnable config**.
 
-## Read the graph
+![Local agent execution with selected node, state fields, model details and repeated visits](docs/studio.png)
 
-- **Node** shows source locations, function signatures, incoming and outgoing connections, prompt templates and recorded visits. Click the line number to open the definition. Moving the editor cursor into a visible function selects its node.
-- **State** highlights readers and writers of a selected field. Source accesses are inferred. Recorded updates show the node's return value before any reducer merges it into shared state.
-- **Prompts** shows available templates, rendered messages, responses, tool calls and token usage when provided by the model.
-- **Trace** lists calls in start order, including repeated visits and concurrent work. Filter by nodes, models, tools or errors. Select a call for its input, output, duration, changed fields and nested calls. The slider browses recorded calls without invoking the agent again.
+### Inspector
 
-![The second draft compared with the state received by that invocation](docs/trace.png)
+- **Node** shows signatures, prompts, integrations, model names, neighbors and recorded visits. Click a line number to jump to source. The editor cursor can also select a node.
+- **State** highlights readers and writers of a field. Reads and writes are inferred from syntax. Recorded updates show what a node returned before reducers merged its updates.
+- **Prompts** compares source templates with rendered messages, responses, tool calls and reported token usage.
+- **Trace** lists calls in start order. Filter by nodes, models, retrievers, tools or errors. Select a call for its input, output, duration, changed fields and children.
+- **RAG** compares retrieved and reranked results, provider scores, Markdown or text chunks, source IDs, offsets, metadata and local relevance judgments.
+- **Routes** distinguishes explicit router returns and `Command.goto` from transitions inferred from an unambiguous next step. Ambiguous parallel paths remain unknown. Handoffs link to the corresponding tool invocation.
+- **Resources** lists detected databases, vector stores, embedders, splitters, models, retrievers, loaders and checkpoint stores. It shows authentication field names, environment variable presence after loading, source locations and runtime package versions. The warning button opens actionable diagnostics.
+- **Performance** shows slow visits, process CPU time, resident memory high-water marks where available, model token counts and context growth. Enable **Trace Python allocations** in Run to inspect heap changes and jump from retained allocations to the source line.
 
-Dashed edges show conditional routes. A check mark indicates a completed visit. The diagram shows possible connections. Use the trace for execution order. Search by node, field, tool or prompt text and use Enter or Shift+Enter to cycle through matches. Drag to pan, scroll to zoom, or use the fit, orientation and inspector controls to make room.
+Drag the canvas to pan and scroll to zoom. Search by node, field, prompt or tool, then press Enter or Shift+Enter to cycle through matches. Drag the divider to resize the inspector or double-click it to reset. The canvas respects reduced-motion preferences. Dashed edges represent possible conditional paths. Highlighting indicates selection or observed routing. Use the Routes evidence labels to distinguish returned and inferred transitions.
 
-## Trust and data
+![Per-visit differences between state received and state returned](docs/trace.png)
 
-- The extension requires a trusted file-backed workspace. The source reader uses Python in isolated mode with site initialization disabled. Interpreter selection uses `agentGraph.pythonPath`, the active Microsoft Python environment, the workspace's `.venv`, then Python on PATH.
-- Loading executes module and factory code. Running and debugging can call real models, spend money, write files or invoke tools. Stopping a local process cannot undo external actions. Use test credentials and a safe project environment. The extension does not read `.env` files for you.
-- The extension keeps the latest trace in the webview and has no telemetry service. It sets `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to false for workers. Project code and providers can still transmit or persist data. Debug input goes through a temporary file removed on read and cleaned up on session termination.
-- Common credential keys in structured runtime snapshots are masked. Free text, templates, tracebacks, source code and debug output can still contain secrets. Review them before sharing screenshots. Use **Clear** in Trace to discard recorded calls, or close the panel to discard its form values as well.
+## Team and interrupt examples
 
-## Coverage and limits
+All examples use local fixtures or scripted responses. None need a provider key. The extra packages are needed only for the corresponding examples.
 
-The source reader recognizes common StateGraph builders, direct and conditional edges, literal route maps, common `Command` destinations, `create_agent`, `create_react_agent`, functional entry points and LangChain pipe expressions. Loops are valid. Dynamic dispatch, decorators, middleware, arbitrary factories, custom reducers and imports across packages can hide relationships. Load the runtime graph for generated nodes and expanded subgraphs where supported. Functional tasks and custom runnables may expose more detail in callbacks than in their graph.
+| File | Additional package | Try this |
+| --- | --- | --- |
+| `examples/research.py` | Python SQLite with FTS5 | Inspect preprocessing, BM25, reranking, references and empty retrieval |
+| `examples/support.py` | — | Compare two drafts and their review decisions |
+| `examples/chain.py` | — | Run the `chain` target with `{"city":"Lyon"}` |
+| `examples/tool_agent.py` | — | Inspect a local tool call in `create_agent` |
+| `examples/approval.py` | — | Resume an in-memory checkpoint with JSON `true` or `false` |
+| `examples/deep_agent.py` | `deepagents` | Inspect a [Deep Agents subagent](https://docs.langchain.com/oss/python/deepagents/subagents) and its task |
+| `examples/swarm.py` | `langgraph-swarm` | Follow the [swarm](https://github.com/langchain-ai/langgraph-swarm-py) from reception to billing |
+| `examples/supervisor.py` | `langgraph-supervisor` | Inspect a [supervisor](https://github.com/langchain-ai/langgraph-supervisor-py) delegating a review |
 
-The preview follows direct local `from … import …` definitions on a best-effort basis. Save project changes before runtime actions. The extension uses the workspace folder as the working directory. Callbacks depend on framework propagation. Raw provider calls outside LangChain may have no corresponding event. The inspector retains one trace per open panel. Source changes, a new run, or a refresh replace it. Interrupt resumption and editing running state are outside this version.
+The **Agents** and **Nodes** toggle switches between an inferred team diagram and the framework's expanded runtime graph. The team diagram uses visible declarations. Recorded handoffs and role attribution depend on the actual callback data. Custom middleware and dynamically registered agents can expose different levels of detail.
 
-Input and config together are limited to 2 MB. Snapshots truncate deep, long or large values. The recorder keeps up to 750 calls and stops the worker if protocol output exceeds 24 MB. The default load/run timeout is 180 seconds. Change `agentGraph.timeoutSeconds` for longer calls or `agentGraph.autoShowGraph` to open previews automatically.
+![Deep Agents task delegation and route evidence in the inspector](docs/deep_agent.png)
 
-## Develop and test
+For [human-in-the-loop workflows](https://docs.langchain.com/oss/python/langgraph/interrupts), enable **Pause for LangGraph interrupts** before running. The agent must have a checkpointer. A temporary thread ID is supplied if omitted. The worker stays alive until you submit a non-null JSON resume value, stop or reach the timeout. For simultaneous interrupts, pass a map of interrupt IDs to resume values. A resumed node may execute earlier statements again. Use idempotent test tools. In-memory checkpoints disappear with the worker. Persistent checkpointers can retain state across runs.
 
-Use Node.js 24 and Python 3.12 for the tested setup. From this repository run
+## How to interpret the evidence
+
+### Retrieval
+
+Ranks follow the [returned document sequence](https://reference.langchain.com/python/langchain-core/callbacks/base/RetrieverManagerMixin/on_retriever_end). TraceOtter also recognizes named document lists, chunk outputs and document/score pairs. It preserves source units, including negative values and zero. A smaller [SQLite FTS5 BM25 value](https://www.sqlite.org/fts5.html#the_bm25_function) can rank first. When a provider supplies no score, the panel leaves it missing.
+
+Mark relevant IDs on individual cards or load a JSON array with `query`, `relevant`, optional `k` and optional `answer`. Query matching is exact. Each ID is credited once. Precision uses k as its denominator even for short lists. Recall uses the number of unique relevant IDs. RR is the reciprocal rank of the first hit by k. nDCG uses binary relevance and logarithmic discounts. Missing IDs or an incomplete top k prevent scoring. The optional answer comparison trims outer whitespace and checks exact text. These metrics do not measure semantic faithfulness.
+
+The inspector pairs a rerank with a unique earlier retrieval for the same query and overlapping IDs or complete text digests. Multiple potential matches suppress the comparison. Reference rows remain in the open webview and are never passed to the agent.
+
+### Connections and custom instrumentation
+
+Declarations are evidence of configuration only. The worker observes Python SQLite handle creation and recognizes common authentication, timeout, rate limit, connection and memory errors. It does not probe a service, validate credentials or issue extra queries. Environment presence is reported for variable names found in source. An unset optional variable may have a fallback. Other drivers can expose events through [LangChain custom callbacks](https://reference.langchain.com/python/langchain-core/callbacks/manager/dispatch_custom_event).
+
+Inside a traced runnable, emit these events only after the corresponding operation. Pass actual values from your implementation.
+
+```python
+from langchain_core.callbacks.manager import dispatch_custom_event
+
+dispatch_custom_event("agent_graph.connection", {"driver": "Postgres", "status": "opened"})
+dispatch_custom_event("agent_graph.documents", {
+    "stage": "rerank",
+    "query": question,
+    "documents": ranked_documents,
+})
+```
+
+Supported statuses are `opened`, `closed` and `failed`. Document stages are `chunks`, `retrieval` and `rerank`. Keep credentials and connection strings out of event data.
+
+### Memory and performance
+
+![Traced heap over time with source lines responsible for retained allocations](docs/performance.png)
+
+CPU, heap and resident memory readings apply to the whole Python worker. Concurrent calls overlap. The optional [tracemalloc](https://docs.python.org/3/library/tracemalloc.html) profile adds overhead. Its retained allocation list compares snapshots around invocation and filters to project files. A positive delta can include caches, callback bookkeeping or the final answer. It is not proof of a leak. Message counts and text characters describe the first model input batch. Token totals include only calls reporting usage.
+
+## Trust, scope and settings
+
+- Use a trusted file-backed workspace. The reader runs with Python isolation and site startup disabled. Interpreter selection uses `agentGraph.pythonPath`, the selected Microsoft Python environment, workspace `.venv`, then Python on PATH.
+- Loading executes module and factory code. Running, debugging and resuming can call real providers, spend money or modify data. Stopping a local worker cannot undo external actions. Use test credentials. TraceOtter does not load `.env` files for you.
+- TraceOtter has no telemetry service. Workers set `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` to false. Project code and providers can still transmit or persist data. A private debug input file is removed on read and cleaned up on termination.
+- Structured credential keys and common URL or token patterns are masked on a best-effort basis. Review prompts, screenshots, document text, source, errors and debug output before sharing. **Clear** in Trace drops calls. Closing the panel discards form values and reference rows.
+- The preview follows direct local imports and common declarations, including StateGraph, functional entry points, LangChain pipes, sequences, branches, parallel maps and agent factories. Dynamic registration, custom callbacks, middleware, reducers and imports across packages may require Load or explicit instrumentation. Raw provider calls outside callbacks may be invisible.
+- The panel retains the latest run. Refresh, source edits or a new run replace it. The payload limit is 2 MB. Oversized values are shortened. Each document batch keeps up to 100 items, 6,000 characters per item and 84,000 characters overall. The recorder keeps 750 calls and stops the worker above 24 MB of protocol output.
+- `agentGraph.autoShowGraph` enables automatic previews. `agentGraph.timeoutSeconds` defaults to 180 seconds including interrupt waits. `agentGraph.slowCallMs` and `agentGraph.heapGrowthMiB` default to 2,000 and 16. Zero disables the corresponding alert.
+
+## Build and compatibility
+
+Use Node.js 24 and Python 3.12 for the tested setup.
 
 ```sh
 uv venv --python 3.12
 uv pip install -r requirements-dev.txt
 npm ci
 npm test
+npm run test:compat
 npm run package
 npm run test:host
 ```
 
-The Python pins describe the offline test environment. They do not replace dependencies in a user's agent project. The installed extension only needs the project's Python environment. Build the webview with `npm run build` or press F5 to launch the extension development host. JavaScript and CSS sources are in `src/`, `ui/` and `media/`. The source reader and runtime bridge live in `python/`.
+Development pins describe the test environment. The extension selects your project's interpreter and imposes no upper framework version cap. Runtime adapters check available methods and event fields. An invocation is never automatically repeated to guess a signature. A target with no callback support can still return a final result and process measurements.
 
-The host test installs the VSIX in a temporary VS Code profile. It uses `VSCODE_EXECUTABLE_PATH` when set and otherwise downloads a test build. Set `AGENT_GRAPH_TEST_PYTHON` to override the repository's virtual environment. Set `AGENT_GRAPH_TEST_DEBUG=1` for a breakpoint test. Set `AGENT_GRAPH_TEST_PYTHON_EXTENSIONS` to a directory of installed Microsoft Python extensions to reuse them. Set `AGENT_GRAPH_TEST_PREVIEWS` to an output directory for screenshots.
+The compatibility suite runs isolated current, legacy and optional integration environments. The current lane resolves the latest compatible LangChain independently of optional integrations. The workflow in `.github/workflows/compatibility.yml` runs on pushes, pull requests and manual dispatch. The explicit `npm run test:compat -- --lane future` check requires `langchain>1.9`. It cannot resolve until that package version exists.
 
-Adapted portions of FlowyML Studio are credited in NOTICE. See LICENSE and THIRD_PARTY_NOTICES for license terms.
+Verified on 14 December 2026 with [LangGraph 1.3.3](https://pypi.org/project/langgraph/1.3.3/), [LangChain 1.6.0](https://pypi.org/project/langchain/1.6.0/) and [LangChain Core 1.9.4](https://pypi.org/project/langchain-core/1.9.4/). The legacy checks cover LangGraph 0.6.11 and LangChain Core 0.3.79. Team tests cover Deep Agents 0.7.49, LangGraph Swarm 0.1.0 and LangGraph Supervisor 0.0.31. Future releases require verification.
+
+Press F5 to launch the development host. The host test installs the VSIX in a temporary profile. Set `VSCODE_EXECUTABLE_PATH` to reuse an existing VS Code build and `AGENT_GRAPH_TEST_PYTHON` to select the project environment. Set `AGENT_GRAPH_TEST_DEBUG=1` for breakpoints and `AGENT_GRAPH_TEST_TEAMS=1` for all team examples. Set `AGENT_GRAPH_TEST_PYTHON_EXTENSIONS` to reuse installed Microsoft Python extensions. `AGENT_GRAPH_TEST_PREVIEWS` selects a screenshot folder. `TRACEOTTER_TOUR` selects a folder for silent webview capture frames.
+
+The original extension ID and command identifiers remain stable. Adapted portions of FlowyML Studio are credited in NOTICE. See LICENSE and THIRD_PARTY_NOTICES for license terms.

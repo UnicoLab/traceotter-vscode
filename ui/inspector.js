@@ -1,5 +1,7 @@
 import { el, button, icon, glyph, duration, get, pretty, endpoint } from './common';
 import { changedFields, traceFor } from './model.cjs';
+import { retrieval } from './retrieval';
+import { related, resources, routes, performancePanel, bytes } from './lab';
 
 function row(...children) {
     const r = el('div', 'row');
@@ -48,7 +50,7 @@ function modelMessages(out, call) {
             );
     }
     const generation = call.output?.generations?.[0]?.[0];
-    const usage = generation?.message?.usage_metadata || call.output?.llm_output?.token_usage;
+    const usage = call.tokens || generation?.message?.usage_metadata || call.output?.llm_output?.token_usage;
     if (generation?.text) out.append(message('response', generation.text));
     if (generation?.message?.tool_calls?.length)
         out.append(data('Tool calls', generation.message.tool_calls, true));
@@ -78,7 +80,8 @@ function nodeDetails(out, s, n, actions) {
         out.append(el('code', 'signature', n.implementation));
     if (n.model) out.append(note('Model · ' + n.model));
     if (n.tools?.length) out.append(heading('Tools'), el('code', 'signature', n.tools.join(', ')));
-    const visits = traceFor(s.calls, n.id);
+    related(out, s, n, actions);
+    const visits = traceFor(s.projected, n.id).map((v) => s.byId.get(v.id) || v);
     if (visits.length) {
         out.append(heading('Recorded visits', visits.length));
         const items = el('div', 'chips');
@@ -105,11 +108,11 @@ function nodeDetails(out, s, n, actions) {
         ['Incoming', 'to', 'from'],
         ['Outgoing', 'from', 'to'],
     ]) {
-        const edges = s.graph.edges.filter((e) => e[own] === n.id);
+        const edges = s.diagram.edges.filter((e) => e[own] === n.id);
         if (!edges.length) continue;
         out.append(heading(label, edges.length));
         for (const edge of edges) {
-            const name = s.graph.nodes.find((x) => x.id === edge[other])?.name || edge[other];
+            const name = s.diagram.nodes.find((x) => x.id === edge[other])?.name || edge[other];
             const line = button(
                 name,
                 () => actions.select(edge[other], true),
@@ -121,7 +124,7 @@ function nodeDetails(out, s, n, actions) {
             if (edge.via || Number.isInteger(edge.line)) {
                 const link = button(
                     edge.via || 'Line ' + (edge.line + 1),
-                    () => actions.source({ edge: edge.sourceIndex ?? s.graph.edges.indexOf(edge) }),
+                    () => actions.source({ edge: edge.sourceIndex ?? s.diagram.edges.indexOf(edge) }),
                     'route-source',
                 );
                 link.title = 'Go to route in Python source';
@@ -208,6 +211,39 @@ function callDetails(out, s, c, actions) {
                 'graph',
             ),
         );
+    if (c.agent) out.append(note('Agent · ' + c.agent));
+    if (c.context)
+        out.append(
+            note(
+                c.context.messages +
+                    ' messages · ' +
+                    c.context.chars.toLocaleString() +
+                    ' text characters' +
+                    (c.context.partial ? ' · partial' : ''),
+            ),
+        );
+    if (c.kind === 'model') out.append(note([c.provider, c.model || c.name].filter(Boolean).join(' · ')));
+    for (const batch of s.batches.filter((b) => b.callId === c.id))
+        out.append(
+            button('Inspect ' + batch.total + ' documents', () => actions.rag(batch), 'jump', 'search'),
+        );
+    if (c.endMemory?.heap != null && c.memory?.heap != null)
+        out.append(
+            button(
+                'Heap · ' + bytes(c.memory.heap) + ' → ' + bytes(c.endMemory.heap),
+                () => actions.tab('performance'),
+                'jump',
+                'activity',
+            ),
+        );
+    if (c.control)
+        out.append(
+            note(
+                c.control === 'ParentCommand'
+                    ? 'Control returned to the parent graph.'
+                    : 'Execution paused for an interrupt.',
+            ),
+        );
     if (c.error) out.append(el('pre', 'error', c.error));
     if (c.kind === 'model') modelMessages(out, c);
     const updates = changedFields(c);
@@ -247,7 +283,15 @@ function traceDetails(out, s, actions) {
         el(
             'h2',
             '',
-            s.result ? 'Run complete' : s.error ? 'Run stopped' : s.busy ? 'Running…' : 'Recorded calls',
+            s.result
+                ? s.result.paused
+                    ? 'Interrupted · worker ended'
+                    : 'Run complete'
+                : s.error
+                  ? 'Run stopped'
+                  : s.busy
+                    ? 'Running…'
+                    : 'Recorded calls',
         ),
     );
     if (!s.busy) head.append(button('Clear', actions.clear, 'link'));
@@ -261,13 +305,34 @@ function traceDetails(out, s, actions) {
             out.append(d);
         }
     }
-    if (s.result) out.append(data('Final output · ' + duration(s.result.duration), s.result.output, true));
+    if (s.result?.paused)
+        out.append(
+            note(
+                'Enable Pause for LangGraph interrupts and run with a checkpointer to resume in this panel.',
+            ),
+        );
+    if (s.result) {
+        const value = s.result.output;
+        const bulky = pretty(value)?.length > 1400;
+        if (bulky && typeof value?.answer === 'string') out.append(message('Answer', value.answer));
+        if (bulky && s.batches.length)
+            out.append(
+                button(
+                    'Inspect ' + s.batches.length + ' document stages',
+                    () => actions.tab('rag'),
+                    'jump',
+                    'search',
+                ),
+            );
+        out.append(data('Final output · ' + duration(s.result.duration), value, !bulky));
+    }
     const filter = el('select');
     filter.setAttribute('aria-label', 'Filter recorded calls');
     for (const [id, name] of [
         ['all', 'All calls'],
         ['node', 'Nodes'],
         ['model', 'Models'],
+        ['retriever', 'Retrievers'],
         ['tool', 'Tools'],
         ['error', 'Errors'],
     ]) {
@@ -306,6 +371,10 @@ export function inspect(s, actions, preserve = false) {
         b.setAttribute('aria-pressed', String(b.dataset.tab === s.tab));
     out.replaceChildren();
     if (s.tab === 'trace') traceDetails(out, s, actions);
+    else if (s.tab === 'rag') retrieval(out, s, actions);
+    else if (s.tab === 'routes') routes(out, s, actions);
+    else if (s.tab === 'resources') resources(out, s, actions);
+    else if (s.tab === 'performance') performancePanel(out, s, actions);
     else if (!s.graph) out.append(note('Load an agent or open a Python file with a graph definition.'));
     else if (s.tab === 'state') stateDetails(out, s, actions);
     else if (s.tab === 'prompts') promptDetails(out, s, actions);
@@ -313,7 +382,7 @@ export function inspect(s, actions, preserve = false) {
         nodeDetails(
             out,
             s,
-            s.graph.nodes.find((n) => n.id === s.selected),
+            s.diagram.nodes.find((n) => n.id === s.selected),
             actions,
         );
     out.scrollTop = preserve ? y : 0;

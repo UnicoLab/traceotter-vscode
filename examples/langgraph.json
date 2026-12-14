@@ -3,6 +3,11 @@
     "."
   ],
   "graphs": {
+    "Deep Agents": "./deep_agent.py:agent",
+    "Billing swarm": "./swarm.py:agent",
+    "Record supervisor": "./supervisor.py:agent",
+    "Human approval": "./approval.py:agent",
+    "Policy search": "./research.py:agent",
     "Support workflow": "./support.py:agent",
     "Order lookup": "./tool_agent.py:agent"
   }

@@ -1,4 +1,4 @@
-Agent Graph Studio
+TraceOtter (formerly Agent Graph Studio)
 Includes portions adapted from FlowyML Studio for VS Code, Copyright 2024 UnicoLab.ai,
 distributed under the Apache License, Version 2.0. The Python interpreter resolver,
 webview loading pattern, icons and VS Code host test launcher were adapted for this extension.

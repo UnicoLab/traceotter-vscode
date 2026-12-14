@@ -8,6 +8,15 @@ import re
 import sys
 from pathlib import Path
 
+if __package__:
+    from .resources import inspect_source, safe_strings
+    from . import teams
+else:
+    # -I -S excludes both the workspace and the bundled helpers from sys.path.
+    sys.path.insert(0, str(Path(__file__).parent))
+    from resources import inspect_source, safe_strings
+    import teams
+
 START, END = "__start__", "__end__"
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 BUILDERS = {"StateGraph", "Graph", "MessageGraph"}
@@ -86,7 +95,7 @@ def definitions(body, path):
 
 def local_symbols(tree, file, root, buffers):
     """Resolve direct local imports within this workspace, without loading packages."""
-    symbols, watched, aliases = {}, [], {}
+    symbols, watched, aliases, modules = {}, [], {}, {}
     for stmt in tree.body:
         if not isinstance(stmt, ast.ImportFrom):
             continue
@@ -117,12 +126,13 @@ def local_symbols(tree, file, root, buffers):
                 )
             except (OSError, UnicodeError, SyntaxError):
                 continue
+            modules[path] = related
             other = definitions(related.body, path)
             for item in stmt.names:
                 if item.name in other:
                     symbols[item.asname or item.name] = other[item.name]
             break
-    return symbols, watched, aliases
+    return symbols, watched, aliases, modules
 
 
 class Scope:
@@ -136,6 +146,10 @@ class Scope:
         }
         self.env = dict(assignments(tree.body))
         self.env.update(assignments(self.body))
+        self.langchain = any(
+            isinstance(n, ast.ImportFrom) and (n.module or "").startswith("langchain")
+            for n in tree.body
+        )
         self.graphs, self.builders = [], {}
 
     def resolve(self, expr):
@@ -387,6 +401,8 @@ class Scope:
         if not isinstance(expr, ast.Call):
             return self.builders.get(code(expr))
         name = self.name(expr.func)
+        if name in teams.FACTORIES:
+            return teams.team(self, expr, symbol, teams.FACTORIES[name])
         if name in BUILDERS:
             graph = self.new(symbol, expr, "LangGraph")
             schema = arg(expr, 0, "state_schema")
@@ -501,6 +517,22 @@ class Scope:
                 for child in value.args:
                     previous = step(child, previous, "", depth + 1)
                 return previous
+            if isinstance(value, ast.Call):
+                constructor = self.name(value.func)
+                if constructor in ("RunnableParallel", "RunnableMap"):
+                    branches = []
+                    for child in value.args:
+                        branches.extend(step(child, previous, "", depth + 1))
+                    for kw in value.keywords:
+                        branches.extend(
+                            step(kw.value, previous, kw.arg or "", depth + 1)
+                        )
+                    return branches or previous
+                if constructor == "pipe" and isinstance(value.func, ast.Attribute):
+                    previous = step(value.func.value, previous, label, depth + 1)
+                    for child in value.args:
+                        previous = step(child, previous, "", depth + 1)
+                    return previous
             if isinstance(value, ast.Dict):
                 return [
                     node
@@ -582,7 +614,18 @@ class Scope:
             if fn in AGENTS:
                 self.agent(symbol, expr)
             elif (
-                fn == "RunnableSequence"
+                fn
+                in (
+                    "RunnableSequence",
+                    "RunnableBranch",
+                    "RunnableParallel",
+                    "RunnableMap",
+                )
+                or (
+                    fn == "pipe"
+                    and isinstance(expr.func, ast.Attribute)
+                    and self.langchain
+                )
                 or isinstance(expr, ast.BinOp)
                 and isinstance(expr.op, ast.BitOr)
                 and not isinstance(expr.left, (ast.Constant, ast.Set))
@@ -645,14 +688,18 @@ def preview(request):
             "error": f"Line {e.lineno}: {e.msg}",
             "line": (e.lineno or 1) - 1,
         }
-    imports, watched, aliases = local_symbols(
+    imports, watched, aliases, modules = local_symbols(
         tree, file, root, request.get("buffers", {})
     )
     graphs = Scope(tree, file, imports, aliases).parse()
     for fn in tree.body:
         if isinstance(fn, FUNCTIONS):
             graphs.extend(Scope(tree, file, imports, aliases, fn).parse())
-    return {"graphs": graphs, "watched": watched}
+    graphs.sort(key=lambda g: 0 if "team" in g else 1)
+    inventory = inspect_source(tree, file, graphs)
+    for path, related in modules.items():
+        inventory.extend(inspect_source(related, path, graphs))
+    return {"graphs": safe_strings(graphs), "watched": watched, "resources": inventory}
 
 
 if __name__ == "__main__":

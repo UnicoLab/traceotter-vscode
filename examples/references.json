@@ -1,0 +1,17 @@
+[
+  {
+    "query": "How do I return a defective item?",
+    "relevant": [
+      "returns:1",
+      "warranty:1"
+    ],
+    "k": 2
+  },
+  {
+    "query": "How do I register a serial number?",
+    "relevant": [
+      "warranty:2"
+    ],
+    "k": 1
+  }
+]

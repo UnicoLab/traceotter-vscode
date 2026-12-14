@@ -1,4 +1,4 @@
-/* Adapted from FlowyML Studio (Apache-2.0) for Agent Graph Studio. */
+/* Adapted from FlowyML Studio (Apache-2.0) for TraceOtter. */
 'use strict';
 const vscode = require('vscode');
 const fs = require('node:fs');

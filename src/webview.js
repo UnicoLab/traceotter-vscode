@@ -12,9 +12,9 @@ function page(ctx, web) {
     // Only extension-owned HTML goes into the page. Python results travel as data.
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${web.cspSource}; style-src ${web.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
     <link rel="stylesheet" href="${asset('studio.css')}"></head>
-    <body>${read('icons.html')}${read('studio.html')}
+    <body>${read('icons.html')}${read('studio.html').replace('{{icon}}', asset('icon.png'))}
     <script nonce="${nonce}" src="${asset('app.js')}"></script></body></html>`;
 }
 module.exports = { page };

@@ -42,7 +42,7 @@ async function checkBreakpoint(frame, doc) {
         }),
     });
     const termination = vscode.debug.onDidTerminateDebugSession((s) => {
-        if (s.name === 'Agent Graph · agent') ended = true;
+        if (s.name === 'TraceOtter · agent') ended = true;
     });
     try {
         await frame.locator('#debug').click();
@@ -73,7 +73,7 @@ async function run() {
         'http://127.0.0.1:' + process.env.AGENT_GRAPH_TEST_CDP_PORT,
     );
     await execute('agentGraph.open');
-    const frame = await until(async () => {
+    let frame = await until(async () => {
         for (const page of browser.contexts()[0].pages()) {
             for (const f of page.frames()) {
                 try {
@@ -203,7 +203,143 @@ async function run() {
         assert.ok((await frame.locator('.node.no-match').count()) > 0);
         await frame.locator('#find').clear();
         console.log('Verified model messages, repeated node visits, state updates and final output.');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await click('[data-id=draft_reply]');
+        assert.equal(
+            await frame
+                .locator('[data-id=draft_reply]')
+                .evaluate((el) => el.getAnimations().filter((a) => a.id === 'focus').length),
+            0,
+        );
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await click('[data-tab=routes]');
+        assert.match(await details(), /retry/);
+        assert.match(await details(), /Returned/i);
+        await shot('routes');
+        await click('#replay');
+        await until(async () => (await frame.locator('.node.playing').count()) === 1, 'replay focus');
+        await click('#replay');
         if (process.env.AGENT_GRAPH_TEST_DEBUG === '1') await checkBreakpoint(frame, doc);
+        async function openExample(name) {
+            await execute('workbench.action.closeAllEditors');
+            await execute('workbench.action.closePanel');
+            await execute('workbench.action.closeSidebar');
+            await execute('workbench.action.closeAuxiliaryBar');
+            const uri = vscode.Uri.file(path.join(root, name + '.py'));
+            await vscode.window.showTextDocument(
+                await vscode.workspace.openTextDocument(uri),
+                vscode.ViewColumn.One,
+            );
+            await execute('agentGraph.open', uri);
+            frame = await until(async () => {
+                for (const f of page.frames()) {
+                    try {
+                        if (
+                            (await f.locator('#file').count()) &&
+                            (await f.locator('#file').textContent()) === name + '.py' &&
+                            (await f.locator('.node').count())
+                        )
+                            return f;
+                    } catch {
+                        /* disposed frame */
+                    }
+                }
+            }, 'webview for ' + name);
+            await until(
+                () => frame.locator('.otter').evaluate((img) => img.naturalWidth > 0),
+                'TraceOtter icon',
+            );
+        }
+        await openExample('research');
+        await click('#run');
+        await frame.locator('#profile').check();
+        await click('#confirm');
+        await until(async () => (await details()).includes('Run complete'), 'retrieval run');
+        await click('[data-tab=rag]');
+        assert.equal(await frame.locator('.document-card').count(), 2);
+        await frame.getByText('Add references', { exact: true }).click();
+        await frame
+            .locator('#rows')
+            .fill(fs.readFileSync(path.resolve(__dirname, '../examples/references.json'), 'utf8'));
+        await frame.getByText('Apply references', { exact: true }).click();
+        assert.match(await details(), /50% → 100%/);
+        await frame.locator('.document-card summary').nth(1).click();
+        await shot('rag');
+        assert.equal(
+            await frame.locator('#details').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+            true,
+        );
+        if (process.env.TRACEOTTER_TOUR) await require('./tour')(frame, process.env.TRACEOTTER_TOUR);
+        await frame.getByText('Open source chunk 1', { exact: true }).click();
+        assert.equal(await frame.locator('.document-card').count(), 6);
+        await shot('chunks');
+        await frame.getByLabel('Document stage').selectOption('1');
+        assert.equal(await frame.locator('.document-card').count(), 4);
+        await frame.getByLabel('Ranking cutoff').selectOption('1');
+        assert.match(await frame.locator('#quality').innerText(), /50%/);
+        await click('[data-tab=resources]');
+        assert.match(await details(), /SQLite · opened/);
+        assert.match(await details(), /PolicyRetriever/);
+        await shot('resources');
+        await click('[data-tab=performance]');
+        assert.match(await details(), /Traced Python heap/);
+        assert.ok((await frame.locator('.allocation').count()) > 0);
+        await shot('performance');
+        await frame.locator('.allocation').first().click();
+        await until(
+            () => vscode.window.activeTextEditor?.document.fileName.endsWith('research.py'),
+            'allocation source',
+        );
+        await click('#run');
+        await frame.locator('#input').fill('{"question":"unicorns"}');
+        await click('#confirm');
+        await until(
+            async () =>
+                (await details()).includes('Run complete') &&
+                (await details()).includes('No matching policy'),
+            'empty result run',
+        );
+        await click('#alerts');
+        assert.match(await details(), /returned no documents/);
+        console.log(
+            'Verified retrieval metrics, reranking, chunks, database events, allocation links and an empty-result warning.',
+        );
+        await openExample('approval');
+        await click('#run');
+        assert.ok(await frame.locator('#interactive').isChecked());
+        await click('#confirm');
+        await frame.locator('#resume').waitFor();
+        await shot('approval');
+        await frame.locator('#resume-value').fill('true');
+        await click('#resume-form .primary');
+        await until(
+            async () => (await details()).includes('Draft approved locally.'),
+            'in-memory interrupt resume',
+        );
+        assert.ok(await frame.locator('#alerts').isHidden());
+        console.log('Verified interrupt, resume and routing in a single Python process.');
+        if (process.env.AGENT_GRAPH_TEST_TEAMS === '1') {
+            for (const [name, target] of [
+                ['deep_agent', 'policy-expert'],
+                ['swarm', 'billing'],
+                ['supervisor', 'reviewer'],
+            ]) {
+                await openExample(name);
+                await click('#run');
+                await click('#confirm');
+                await until(async () => (await details()).includes('Run complete'), name + ' run');
+                await click('[data-tab=routes]');
+                assert.match(await details(), new RegExp(target));
+                assert.equal(await frame.locator('.handoff').count(), 1);
+                assert.ok(await frame.locator('#alerts').isHidden());
+                await shot(name);
+                await click('#team');
+                assert.ok((await frame.locator('.node').count()) > 4);
+                await click('#team');
+                assert.equal(await frame.locator('.member').count(), 2);
+            }
+            console.log('Verified Deep Agents, swarm and supervisor handoffs in the installed extension.');
+        }
     } catch (e) {
         console.log((await frame.locator('body').innerText()).slice(0, 1800));
         console.error(e);

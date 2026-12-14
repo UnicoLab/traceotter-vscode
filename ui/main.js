@@ -1,11 +1,29 @@
-import { get, key, endpoint, duration } from './common';
+import { get, key, endpoint, duration, el, button } from './common';
 import { enrich, sample } from './model.cjs';
 import { Canvas } from './canvas';
 import { inspect } from './inspector';
+import { references, diagnostics, decisions, recordBatch, handoffs, memberCalls } from './analysis.cjs';
 
 const vscode = acquireVsCodeApi();
 const send = (type, body = {}) => vscode.postMessage({ type, ...body });
-const s = { tab: 'node', sources: [], calls: [], graph: null, selected: null, field: null, busy: false };
+const s = {
+    refs: new Map(),
+    ks: new Map(),
+    openDocs: new Set(),
+    resources: [],
+    batches: [],
+    connections: [],
+    samples: [],
+    alerts: [],
+    routes: [],
+    tab: 'node',
+    sources: [],
+    calls: [],
+    graph: null,
+    selected: null,
+    field: null,
+    busy: false,
+};
 let configured = '',
     editing = '',
     pending = false;
@@ -13,6 +31,46 @@ const canvas = new Canvas(select);
 const actions = {
     select,
     configure,
+    tab,
+    replay,
+    locate(id) {
+        if (!canvas.cards.has(id) && s.runtime?.nodes.some((n) => n.id === id)) setDiagram(s.runtime);
+        if (canvas.cards.has(id)) select(id, true);
+        else if (s.summary?.nodes.some((n) => n.id === id)) {
+            setDiagram(s.summary);
+            select(id, true);
+        }
+    },
+    rag(batch, rank) {
+        s.batch = batch.ordinal;
+        s.docQuery = '';
+        if (rank) s.openDocs.add(batch.ordinal + '-' + rank);
+        if (canvas.cards.has(batch.node)) s.selected = batch.node;
+        tab('rag');
+        if (rank)
+            get('details')
+                .querySelector('[data-doc="' + batch.ordinal + '-' + rank + '"]')
+                ?.scrollIntoView({ block: 'nearest' });
+    },
+    limit(query, k) {
+        s.ks.set(query, k);
+        update(true);
+    },
+    judge(batch, id) {
+        const row = s.refs.get(batch.query) || { query: batch.query, relevant: [] };
+        const relevant = new Set(row.relevant);
+        if (!relevant.delete(id)) relevant.add(id);
+        s.refs.set(batch.query, { ...row, relevant: [...relevant] });
+        update(true);
+    },
+    references(batch) {
+        const rows = [...s.refs.values()].map((row) => ({ ...row, k: s.ks.get(row.query) || row.k || 2 }));
+        if (!rows.length || (batch && !s.refs.has(batch.query)))
+            rows.unshift({ query: batch?.query || '', relevant: [], k: 2 });
+        get('rows').value = JSON.stringify(rows, null, 2);
+        get('ref-error').textContent = '';
+        get('references').showModal();
+    },
     field(name) {
         s.field = name;
         tab('state');
@@ -40,9 +98,11 @@ function notice(text = '', error = false) {
 function title() {
     const graph = s.graph;
     const label = graph
-        ? [key(graph), graph.kind, graph.runtime ? 'Runtime' : graph.inferred ? 'Inferred' : 'Source'].join(
-              '  ·  ',
-          )
+        ? [
+              key(graph),
+              s.summary?.kind || graph.kind,
+              graph.runtime ? 'Runtime' : graph.inferred ? 'Inferred' : 'Source',
+          ].join('  ·  ')
         : 'Source preview';
     get('subtitle').textContent = s.busy
         ? { load: 'Loading', run: 'Running', debug: 'Starting debugger' }[s.busy] + ' ' + s.target + '…'
@@ -50,6 +110,18 @@ function title() {
     get('subtitle').title = label;
 }
 function clear() {
+    stopReplay();
+    s.batches = [];
+    s.batch = null;
+    s.docQuery = '';
+    s.openDocs.clear();
+    s.connections = [];
+    s.present = null;
+    s.fault = null;
+    s.profile = null;
+    s.samples = [];
+    s.alerts = [];
+    s.routes = [];
     s.calls = [];
     s.filter = 'all';
     s.result = s.error = s.call = null;
@@ -57,7 +129,28 @@ function clear() {
 }
 function update(preserve = false) {
     title();
-    canvas.highlight(s.selected, s.field, s.calls);
+    const onTeam = !!s.summary && s.diagram === s.summary;
+    const visible = s.replaying && s.call ? s.calls.slice(0, s.calls.indexOf(s.call) + 1) : s.calls;
+    s.routes = decisions(s.graph, visible);
+    s.alerts = diagnostics(s);
+    s.projected = onTeam ? memberCalls(visible, s.summary.team) : visible;
+    const seen = new Set(s.routes.filter((r) => r.edge).map((r) => r.edge));
+    if (onTeam) {
+        for (const h of handoffs(visible)) {
+            const edge = s.summary.edges.find((e) => e.from === h.from && e.to === h.to);
+            if (edge) seen.add(edge);
+        }
+    }
+    get('team').hidden = !s.summary || !s.runtime;
+    get('team').textContent = onTeam ? 'Nodes' : 'Agents';
+    get('alerts').hidden = !s.alerts.length;
+    get('alerts').textContent = '⚠ ' + s.alerts.length;
+    get('alerts').title = s.alerts.map((x) => x.text).join('\n');
+    get('rag-count').hidden = !s.batches.length;
+    get('rag-count').textContent = s.batches.length;
+    get('replay').disabled = !!s.busy || !s.calls.length;
+    canvas.highlight(s.selected, s.field, s.projected, seen, s.replaying ? s.selected : null);
+    drawVisits(onTeam);
     get('badge').textContent = s.calls.length;
     get('badge').hidden = !s.calls.length;
     get('playback').hidden = !s.calls.length;
@@ -67,7 +160,10 @@ function update(preserve = false) {
     get('back').disabled = i === 0;
     get('next').disabled = i === s.calls.length - 1;
     get('result').textContent = s.result ? 'Result · ' + duration(s.result.duration) : 'All calls';
-    inspect(s, actions, preserve);
+    const editingField =
+        get('details').contains(document.activeElement) &&
+        ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+    if (!(preserve && editingField && s.busy)) inspect(s, actions, preserve);
 }
 function schedule() {
     if (pending) return;
@@ -77,25 +173,80 @@ function schedule() {
         update(true);
     });
 }
+let playback;
+function stopReplay() {
+    clearTimeout(playback);
+    s.replaying = false;
+    get('replay').querySelector('use').setAttribute('href', '#i-run');
+    get('replay').setAttribute('aria-label', 'Replay recorded visits');
+}
+function replay() {
+    if (s.replaying) {
+        stopReplay();
+        update(true);
+        return;
+    }
+    if (s.busy || !s.calls.length) return;
+    const team = s.summary && s.diagram === s.summary;
+    let visits = s.calls.filter((c) =>
+        team ? ['model', 'tool'].includes(c.kind) : c.kind === 'node' && canvas.cards.has(c.node),
+    );
+    if (!visits.length) visits = s.calls.filter((c) => c.kind !== 'root');
+    let index = 0;
+    s.replaying = true;
+    get('replay').querySelector('use').setAttribute('href', '#i-pause');
+    get('replay').setAttribute('aria-label', 'Stop replay');
+    function next() {
+        if (index >= visits.length) {
+            stopReplay();
+            update(true);
+            return;
+        }
+        chooseCall(visits[index++], true);
+        playback = setTimeout(next, 1100);
+    }
+    next();
+}
 function tab(name) {
+    if (name !== 'trace') stopReplay();
+    if (name === 'rag') {
+        const b = s.batches[s.batch] || s.batches.at(-1);
+        if (b?.node && canvas.cards.has(b.node)) s.selected = b.node;
+    }
     document.body.classList.remove('folded');
     s.tab = name;
+    document.body.dataset.tab = name;
     if (name !== 'state') s.field = null;
     update();
 }
-function chooseCall(call) {
+function chooseCall(call, replaying = false) {
+    if (!replaying) stopReplay();
     s.call = call;
-    if (call?.node && canvas.cards.has(call.node)) {
-        s.selected = call.node;
+    const id = s.summary && s.diagram === s.summary && call?.agent ? call.agent : call?.node;
+    if (id && canvas.cards.has(id)) {
+        s.selected = id;
         canvas.reveal(s.selected);
     }
     tab('trace');
+    if (replaying) canvas.focus(id);
 }
 function select(id, reveal = false) {
     s.selected = id;
     s.call = null;
     if (reveal) canvas.reveal(id);
     tab('node');
+    canvas.focus(id);
+}
+function setDiagram(graph) {
+    s.diagram = graph;
+    if (!graph?.nodes.some((n) => n.id === s.selected))
+        s.selected =
+            graph?.team?.home ||
+            graph?.nodes.find((n) => n.prompts?.length)?.id ||
+            graph?.nodes.find((n) => !endpoint(n))?.id ||
+            graph?.nodes[0]?.id;
+    canvas.draw(graph);
+    document.body.dataset.tab = s.tab;
 }
 function show(graph, reset) {
     const same = graph && key(graph) === key(s.graph);
@@ -111,7 +262,10 @@ function show(graph, reset) {
         s.tab = 'node';
     }
     if (!same) get('find').value = '';
-    canvas.draw(graph);
+    s.runtime = graph?.runtime ? graph : null;
+    const source = s.sources.find((g) => key(g) === key(graph));
+    s.summary = source?.team ? source : null;
+    setDiagram(s.summary?.nodes.length ? s.summary : graph);
     if (graph?.issues?.length)
         notice(graph.issues.map((i) => 'L' + (i.line + 1) + ' · ' + i.message).join('\n'));
     update(same);
@@ -127,9 +281,12 @@ function configure(action) {
     if (editing !== target || !editing) {
         get('input').value = sample(s.graph);
         get('config').value = '{}';
+        get('interactive').checked = s.graph?.schema === 'Approval';
         editing = target;
     }
     get('payload').hidden = action === 'load';
+    get('interactive-group').hidden = action !== 'run';
+    get('profiling').hidden = get('overhead').hidden = action !== 'run';
     get('invalid').hidden = true;
     get('caution').textContent =
         (s.graph?.requiresArgs
@@ -156,6 +313,8 @@ function handle(m) {
         case 'preview': {
             notice();
             s.sources = m.graphs;
+            s.resources = m.resources || [];
+            s.limits = m.limits || {};
             get('file').textContent = m.file;
             get('interpreter').textContent = 'Python · ' + m.python;
             const scope = get('scope');
@@ -213,6 +372,39 @@ function handle(m) {
             if (s.busy === 'run') tab('trace');
             break;
         }
+        case 'interrupt':
+            get('pending').textContent = JSON.stringify(m.pending, null, 2);
+            get('resume-value').value = '';
+            get('resume-error').textContent = '';
+            if (!get('resume').open) get('resume').showModal();
+            break;
+        case 'sample':
+            s.samples.push(m);
+            if (s.tab === 'performance' || s.limits?.heapMiB) schedule();
+            break;
+        case 'profile':
+            s.profile = m;
+            schedule();
+            break;
+        case 'documents':
+            recordBatch(s, m);
+            schedule();
+            break;
+        case 'environment':
+            s.present = m.present;
+            schedule();
+            break;
+        case 'connection':
+            s.connections.push(m);
+            schedule();
+            break;
+        case 'references':
+            if (m.error) get('ref-error').textContent = m.error;
+            else {
+                get('rows').value = m.text;
+                get('ref-error').textContent = '';
+            }
+            break;
         case 'start':
             s.calls.push(m);
             s.byId.set(m.id, m);
@@ -220,6 +412,7 @@ function handle(m) {
             break;
         case 'finish':
             if (s.byId.has(m.id)) Object.assign(s.byId.get(m.id), m);
+            if (m.documents) recordBatch(s, m);
             schedule();
             break;
         case 'result':
@@ -230,7 +423,8 @@ function handle(m) {
             notice(m.message);
             break;
         case 'error':
-            if (s.busy === 'run') {
+            s.fault = m.fault;
+            if (s.busy === 'run' || s.busy === 'load') {
                 s.error = m.message;
                 for (const c of s.calls)
                     if (c.duration == null) {
@@ -242,6 +436,7 @@ function handle(m) {
             notice(m.message.split('\n')[0], true);
             break;
         case 'done':
+            get('resume').close();
             busy(false);
             update(true);
             break;
@@ -255,6 +450,26 @@ get('scope').onchange = (e) => {
     show(s.sources[e.target.selectedIndex], true);
 };
 get('fold').onclick = () => document.body.classList.toggle('folded');
+get('alerts').onclick = () => tab('resources');
+get('team').onclick = () => {
+    stopReplay();
+    setDiagram(s.diagram === s.summary ? s.runtime : s.summary);
+    tab('node');
+};
+get('replay').onclick = replay;
+get('refs-close').onclick = () => get('references').close();
+get('refs-open').onclick = () => send('references');
+get('judgments').onsubmit = (e) => {
+    e.preventDefault();
+    try {
+        s.refs = references(get('rows').value);
+        s.ks.clear();
+        get('references').close();
+        update(true);
+    } catch (error) {
+        get('ref-error').textContent = error.message;
+    }
+};
 get('stop').onclick = () => send('stop');
 get('refresh').onclick = () => send('refresh');
 get('dismiss').onclick = () => notice();
@@ -274,7 +489,14 @@ get('request').onsubmit = (e) => {
         if (!config || Array.isArray(config) || typeof config !== 'object' || 'callbacks' in config)
             throw Error('Use a JSON object for config, without callbacks.');
         editing = target;
-        send('execute', { action: configured, target, input, config });
+        send('execute', {
+            action: configured,
+            target,
+            input,
+            config,
+            profile: get('profile').checked,
+            interactive: get('interactive').checked,
+        });
         get('configure').close();
     } catch (err) {
         get('invalid').hidden = false;
@@ -290,3 +512,72 @@ window.addEventListener('message', (e) => {
     }
 });
 send('ready');
+
+const divider = get('resize');
+const vertical = matchMedia('(max-width:780px)');
+function resize(size) {
+    const limit = vertical.matches ? document.querySelector('main').clientHeight : innerWidth;
+    const px = Math.max(Math.min(vertical.matches ? 165 : 305, limit * 0.6), Math.min(size, limit * 0.75));
+    document.body.style.setProperty(vertical.matches ? '--inspector-height' : '--inspector-width', px + 'px');
+    divider.setAttribute('aria-valuenow', String(Math.round((px / limit) * 100)));
+}
+divider.onpointerdown = (e) => {
+    divider.setPointerCapture(e.pointerId);
+    divider.onpointermove = (p) =>
+        resize(vertical.matches ? innerHeight - p.clientY : innerWidth - p.clientX);
+};
+divider.onlostpointercapture = () => (divider.onpointermove = null);
+divider.ondblclick = () => {
+    document.body.style.removeProperty('--inspector-width');
+    document.body.style.removeProperty('--inspector-height');
+};
+divider.onkeydown = (e) => {
+    if (!['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const r = divider.parentElement.getBoundingClientRect();
+    resize((vertical.matches ? r.height : r.width) + (['ArrowLeft', 'ArrowUp'].includes(e.key) ? 24 : -24));
+};
+
+function drawVisits(team) {
+    const strip = get('visits');
+    const visits = s.calls.filter((c) =>
+        team ? ['model', 'tool'].includes(c.kind) : c.kind === 'node' && canvas.cards.has(c.node),
+    );
+    strip.hidden = !visits.length;
+    const previous = strip.scrollLeft;
+    const controls = visits.map((c, i) => {
+        const title = team ? (c.kind === 'tool' ? c.name : c.agent || c.name) : c.name;
+        const b = button('', () => chooseCall(c), 'visit');
+        b.append(el('span', 'step-count', i + 1), el('span', '', title));
+        b.classList.toggle('current', s.call === c || c.duration == null);
+        b.classList.toggle('failed', !!c.error);
+        b.title = title + ' · ' + duration(c.duration);
+        return b;
+    });
+    strip.replaceChildren(...controls);
+    strip.scrollLeft = previous;
+    const live = strip.querySelector('.current');
+    if (live && (s.replaying || s.busy || s.call)) {
+        strip.scrollLeft = live.offsetLeft - strip.clientWidth / 2 + live.offsetWidth / 2;
+    }
+}
+get('resume-form').onsubmit = (e) => {
+    e.preventDefault();
+    try {
+        const value = JSON.parse(get('resume-value').value);
+        if (value === null) throw Error('Enter a non-null resume value.');
+        if (new TextEncoder().encode(JSON.stringify({ resume: value })).length > 2 * 1024 * 1024)
+            throw Error('Resume input exceeds 2 MB.');
+        send('resume', { value });
+        get('resume').close();
+    } catch (error) {
+        get('resume-error').textContent = error.message;
+    }
+};
+get('resume').oncancel = (e) => {
+    e.preventDefault();
+};
+get('cancel-resume').onclick = () => {
+    send('stop');
+    get('resume').close();
+};

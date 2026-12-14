@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Agent Graph Studio",
+      "name": "Run TraceOtter",
       "type": "extensionHost",
       "request": "launch",
       "args": [

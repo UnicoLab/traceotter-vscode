@@ -24,7 +24,7 @@ async function debug(folder, cwd, python, program, request, ctx) {
     try {
         fs.writeFileSync(file, JSON.stringify(request), { mode: 0o600 });
         const ok = await vscode.debug.startDebugging(folder, {
-            name: 'Agent Graph · ' + request.symbol,
+            name: 'TraceOtter · ' + request.symbol,
             type: 'debugpy',
             request: 'launch',
             program,

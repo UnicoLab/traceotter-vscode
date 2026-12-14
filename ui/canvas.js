@@ -205,12 +205,15 @@ export class Canvas {
             );
             const title = svg('title', {}, line);
             title.textContent = [data.from, '→', data.to, data.via, data.label].filter(Boolean).join(' ');
-            this.wires.push({ data, line });
+            const beam = svg('path', { d: path(edge.points), class: 'beam', pathLength: '100' }, drawing);
+            const wire = { data, line, beam };
+            this.wires.push(wire);
             if (data.label) {
                 const chip = el('button', 'label' + (data.conditional ? ' conditional' : ''), data.label);
                 chip.style.left = edge.x + 'px';
                 chip.style.top = edge.y + 'px';
                 chip.style.maxWidth = edge.width + 'px';
+                wire.label = chip;
                 chip.title = title.textContent;
                 chip.onclick = () => this.select(data.to, true);
                 stage.append(chip);
@@ -228,9 +231,20 @@ export class Canvas {
                 height: h + 'px',
             });
             const badge = el('span', 'symbol');
-            badge.append(icon(glyph(n.kind)));
+            const type = /rerank/i.test(n.name)
+                ? 'rerank'
+                : /chunk|split_/i.test(n.name)
+                  ? 'chunks'
+                  : /^search$|retrieve/i.test(n.name)
+                    ? 'retriever'
+                    : n.kind;
+            if (type !== n.kind) card.classList.add('kind-' + type);
+            badge.append(icon(type === 'rerank' ? 'model' : type === 'chunks' ? 'logs' : glyph(type)));
             const text = el('span', 'node-text');
-            const title = el('strong', '', n.name);
+            const title = el('strong', '', n.id.includes(':') ? n.id.replaceAll(':', ' › ') : n.name);
+            if (n.name.includes('Middleware.'))
+                title.textContent = n.name.split('Middleware.')[0].replace(/^_/, '');
+            if (n.role) card.classList.add('member');
             const info = el('small');
             text.append(title);
             if (!endpoint(n)) text.append(info);
@@ -249,7 +263,7 @@ export class Canvas {
                 }
             };
             stage.append(card);
-            this.cards.set(n.id, { card, box, info, mark });
+            this.cards.set(n.id, { card, box, info, mark, type });
         }
         this.search();
         this.highlight(this.selected, this.field, this.calls || []);
@@ -283,7 +297,50 @@ export class Canvas {
         }
         get('matches').textContent = query ? this.matches.length : '';
     }
-    highlight(selected, field, calls) {
+    focus(id) {
+        const card = this.cards.get(id)?.card;
+        if (
+            !card ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches ||
+            document.body.classList.contains('vscode-reduce-motion')
+        )
+            return;
+        card.getAnimations()
+            .filter((a) => a.id === 'focus')
+            .forEach((a) => a.cancel());
+        card.animate(
+            [
+                { transform: 'scale(1)' },
+                { transform: 'scale(.966)', offset: 0.18 },
+                { transform: 'scale(1.05)', offset: 0.58 },
+                { transform: 'scale(1)' },
+            ],
+            { duration: 380, easing: 'cubic-bezier(.25,.65,.3,1)', id: 'focus' },
+        );
+        get('details').animate(
+            [
+                { opacity: 0.55, transform: 'translateY(5px)' },
+                { opacity: 1, transform: 'none' },
+            ],
+            { duration: 195, easing: 'ease-out' },
+        );
+        for (const wire of this.wires) {
+            if (wire.data.from === id || wire.data.to === id)
+                wire.beam.animate(
+                    [
+                        { strokeDashoffset: '12', opacity: 0 },
+                        { opacity: 1, offset: 0.12 },
+                        { opacity: 1, offset: 0.85 },
+                        { strokeDashoffset: '-100', opacity: 0 },
+                    ],
+                    { duration: 630, delay: wire.data.from === id ? 115 : 0, easing: 'ease-in-out' },
+                );
+        }
+    }
+    highlight(selected, field, calls, seen = this.seen || new Set(), replay) {
+        this.seen = seen;
+        const live = new Set(calls.filter((c) => c.duration == null).map((c) => c.node));
+        if (replay) live.add(replay);
         this.selected = selected;
         this.field = field;
         this.calls = calls;
@@ -294,6 +351,7 @@ export class Canvas {
                 box: { data: n },
                 info,
                 mark,
+                type,
             },
         ] of this.cards) {
             card.setAttribute('aria-pressed', String(selected === id));
@@ -310,10 +368,11 @@ export class Canvas {
                     !endpoint(n) &&
                     id !== selected,
             );
-            card.classList.toggle('running', !!last && last.duration == null);
+            card.classList.toggle('running', live.has(id));
+            card.classList.toggle('playing', id === replay);
             card.classList.toggle('failed', !!last?.error);
             mark.replaceChildren();
-            if (last && !last.error && last.duration != null) mark.append(icon('check'));
+            if (last && !live.has(id) && !last.error && last.duration != null) mark.append(icon('check'));
             if (last?.error) mark.append('!');
             const summary = last
                 ? (visits.length > 1 ? visits.length + ' visits · ' : '') +
@@ -328,17 +387,37 @@ export class Canvas {
                   ]
                       .filter(Boolean)
                       .join(' · ');
+            const model = calls.find((c) => c.node === id && c.kind === 'model');
+            const technical =
+                n.role ||
+                (type === 'rerank'
+                    ? 'Rerank'
+                    : type === 'chunks'
+                      ? 'Preprocessing'
+                      : type === 'retriever'
+                        ? 'Retrieval'
+                        : '') ||
+                n.model ||
+                model?.model ||
+                model?.name ||
+                n.name.split('Middleware.')[1];
             info.textContent =
                 field && (reads || writes)
                     ? [reads ? 'Reads' : '', writes ? 'Writes' : ''].filter(Boolean).join(' + ') + ' ' + field
-                    : summary;
+                    : !last && technical
+                      ? technical
+                      : summary;
         }
-        for (const { data, line } of this.wires || []) {
+        for (const { data, line, beam, label } of this.wires || []) {
+            const taken = seen.has(data);
+            line.classList.toggle('taken', taken);
+            label?.classList.toggle('taken', taken);
+            beam.classList.toggle('flowing', live.has(data.to) && (!data.conditional || taken));
             const active = selected && (data.from === selected || data.to === selected);
             line.classList.toggle('active', !!active);
             line.setAttribute(
                 'marker-end',
-                'url(#' + (active ? 'active' : data.conditional ? 'route' : 'plain') + ')',
+                'url(#' + (active || taken ? 'active' : data.conditional ? 'route' : 'plain') + ')',
             );
         }
     }

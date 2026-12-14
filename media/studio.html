@@ -1,14 +1,13 @@
 <header>
     <div class="identity">
-        <div class="logo">
-            <svg class="icon"><use href="#i-graph" /></svg>
-        </div>
+        <img class="otter" alt="TraceOtter" src="{{icon}}" />
         <div class="identity-copy">
-            <h1 id="file">Agent Graph Studio</h1>
+            <h1><span id="brand">TraceOtter</span><span id="file"></span></h1>
             <p id="subtitle">Reading Python source…</p>
         </div>
     </div>
     <div class="actions">
+        <button id="alerts" title="Open diagnostics" aria-label="Open diagnostics" hidden></button>
         <button id="refresh" title="Refresh source preview" aria-label="Refresh source preview">
             <svg class="icon"><use href="#i-refresh" /></svg>
         </button>
@@ -35,6 +34,7 @@
 <main>
     <section id="workspace">
         <div id="tools">
+            <button id="team" title="Switch between agents and runtime nodes" hidden>Agents</button>
             <select aria-label="Select graph" title="Select graph" id="scope" hidden></select>
             <label id="searchbar"
                 ><svg class="icon"><use href="#i-search" /></svg
@@ -74,7 +74,11 @@
             <div id="legend"><span class="solid"></span>Direct<span class="dash"></span>Conditional</div>
             <div id="counts"></div>
         </div>
+        <div id="visits" aria-label="Recorded visits" hidden></div>
         <div id="playback" hidden>
+            <button id="replay" title="Replay recorded visits" aria-label="Replay recorded visits">
+                <svg class="icon"><use href="#i-run" /></svg>
+            </button>
             <button id="back" title="Previous call" aria-label="Previous call">
                 <svg class="icon"><use href="#i-left" /></svg>
             </button>
@@ -86,11 +90,24 @@
         </div>
     </section>
     <aside>
+        <div
+            id="resize"
+            role="separator"
+            tabindex="0"
+            aria-label="Resize inspector"
+            title="Drag or use arrow keys to resize. Double-click to reset."
+        ></div>
         <nav aria-label="Inspector">
             <button data-tab="node" aria-pressed="true">Node</button>
             <button data-tab="state">State</button>
             <button data-tab="prompts">Prompts</button>
             <button data-tab="trace">Trace<span id="badge" hidden></span></button>
+        </nav>
+        <nav class="lab" aria-label="Analysis">
+            <button data-tab="rag">RAG<span id="rag-count" hidden></span></button>
+            <button data-tab="routes">Routes</button>
+            <button data-tab="resources">Resources</button>
+            <button data-tab="performance">Performance</button>
         </nav>
         <div id="details"></div>
     </aside>
@@ -117,12 +134,67 @@
             <summary>Runnable config · JSON</summary>
             <textarea aria-label="Runnable config" id="config" rows="4" spellcheck="false">{}</textarea>
         </details>
+        <label id="profiling"><input type="checkbox" id="profile" /> Trace Python allocations</label>
+        <p class="hint" id="overhead">Adds profiling overhead. Shows retained memory by source line.</p>
+        <div id="interactive-group">
+            <label id="interactive-label"
+                ><input type="checkbox" id="interactive" /> Pause for LangGraph interrupts</label
+            >
+            <p class="hint">
+                Requires a checkpointer. Adds a temporary thread ID if omitted. The run timeout includes
+                waiting.
+            </p>
+        </div>
         <p class="hint" id="interpreter"></p>
         <p class="caution" id="caution"></p>
         <p id="invalid" role="alert" hidden></p>
         <div class="actions">
             <button type="button" id="cancel">Cancel</button
             ><button class="primary" type="submit" id="confirm"></button>
+        </div>
+    </form>
+</dialog>
+<dialog id="references">
+    <form id="judgments">
+        <div class="row">
+            <h2>Reference data</h2>
+            <button id="refs-close" type="button" aria-label="Close reference data">
+                <svg class="icon"><use href="#i-close" /></svg>
+            </button>
+        </div>
+        <p class="hint">
+            Match the exact query to relevant document IDs. An optional answer is compared as plain text. Data
+            stays in this panel.
+        </p>
+        <label>Reference rows · JSON<textarea id="rows" spellcheck="false" rows="11"></textarea></label>
+        <p class="hint">These rows replace the current set. Use an empty array to clear it.</p>
+        <p id="ref-error" class="error" role="alert"></p>
+        <div class="actions">
+            <button id="refs-open" type="button">Open JSON file</button
+            ><button type="submit" class="primary">Apply references</button>
+        </div>
+    </form>
+</dialog>
+<dialog id="resume">
+    <form id="resume-form">
+        <h2>Waiting for your decision</h2>
+        <pre class="doc-meta" id="pending"></pre>
+        <label
+            >Resume value · JSON<textarea
+                id="resume-value"
+                placeholder="true or false"
+                rows="4"
+                required
+            ></textarea>
+        </label>
+        <p class="hint">
+            Resuming can re-execute the interrupted node and trigger its tools. For multiple interrupts,
+            supply a map of interrupt IDs to values.
+        </p>
+        <p class="error" id="resume-error"></p>
+        <div class="actions">
+            <button type="button" id="cancel-resume">Stop run</button
+            ><button type="submit" class="primary">Resume</button>
         </div>
     </form>
 </dialog>

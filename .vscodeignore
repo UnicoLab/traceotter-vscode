@@ -19,3 +19,7 @@ ui/**
 requirements-dev.txt
 .nvmrc
 .prettierrc.json
+.github/**
+!docs/rag.png
+!docs/deep_agent.png
+!docs/performance.png

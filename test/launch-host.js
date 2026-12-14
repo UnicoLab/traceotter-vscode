@@ -1,4 +1,4 @@
-/* Adapted from the FlowyML Studio test launcher (Apache-2.0) for Agent Graph Studio. */
+/* Adapted from the FlowyML Studio test launcher (Apache-2.0) for TraceOtter. */
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
@@ -48,7 +48,17 @@ async function main() {
         }),
     );
 
-    for (const name of ['chain.py', 'support.py', 'tool_agent.py']) {
+    for (const name of [
+        'chain.py',
+        'support.py',
+        'tool_agent.py',
+        'research.py',
+        'approval.py',
+        'deep_agent.py',
+        'swarm.py',
+        'supervisor.py',
+        'langgraph.json',
+    ]) {
         fs.copyFileSync(path.resolve(__dirname, '../examples', name), path.join(workspace, name));
     }
     fs.appendFileSync(

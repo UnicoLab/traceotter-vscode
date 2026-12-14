@@ -10,7 +10,16 @@ function validateRequest(message, file) {
         throw Error('Enter a Python variable or a factory such as build().');
     if (!config || Array.isArray(config) || typeof config !== 'object' || 'callbacks' in config)
         throw Error('Config must be a JSON object without callbacks.');
-    const request = { path: file, action, symbol: match[1], factory: !!match[2], input, config };
+    const request = {
+        path: file,
+        action,
+        symbol: match[1],
+        factory: !!match[2],
+        input,
+        config,
+        profile: message.profile === true,
+        interactive: action === 'run' && message.interactive === true,
+    };
     if (Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024)
         throw Error('Input and config must fit in 2 MB.');
     return request;
@@ -20,7 +29,7 @@ function validateRequest(message, file) {
 function invoke(python, script, request, { cwd, seconds, signal, onEvent }) {
     return new Promise((resolve, reject) => {
         signal.throwIfAborted();
-        const child = spawn(python, ['-B', '-u', script], {
+        const child = spawn(python, ['-B', '-u', script, ...(request.interactive ? ['--interactive'] : [])], {
             cwd,
             env: {
                 ...process.env,
@@ -70,11 +79,24 @@ function invoke(python, script, request, { cwd, seconds, signal, onEvent }) {
             if (killed) return;
             try {
                 const event = JSON.parse(line);
-                if (event.type === 'error') failure = new Error(event.message + '\n' + event.traceback);
+                if (event.type === 'error')
+                    failure = Object.assign(new Error(event.message + '\n' + event.traceback), {
+                        fault: event.fault,
+                    });
                 else {
                     if (event.type === 'result' || (request.action === 'load' && event.type === 'graph'))
                         done = true;
-                    onEvent(event);
+                    if (event.type === 'interrupt' && request.interactive) {
+                        let pending = true;
+                        onEvent(event, (value) => {
+                            if (!pending || killed || !child.stdin.writable) return;
+                            const line = JSON.stringify({ resume: value });
+                            if (Buffer.byteLength(line) > 2 * 1024 * 1024)
+                                throw Error('Resume input exceeds 2 MB.');
+                            pending = false;
+                            child.stdin.write(line + '\n');
+                        });
+                    } else onEvent(event);
                 }
             } catch {
                 stop('Invalid output from the Python bridge.');
@@ -94,7 +116,8 @@ function invoke(python, script, request, { cwd, seconds, signal, onEvent }) {
             else resolve();
         });
         child.stdin.on('error', () => {});
-        child.stdin.end(JSON.stringify(request));
+        if (request.interactive) child.stdin.write(JSON.stringify(request) + '\n');
+        else child.stdin.end(JSON.stringify(request));
     });
 }
 module.exports = { invoke, validateRequest };

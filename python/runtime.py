@@ -7,6 +7,7 @@ import dataclasses
 import importlib.util
 import inspect
 import json
+import io
 import math
 import os
 from pathlib import Path
@@ -18,9 +19,16 @@ import traceback
 import uuid
 from itertools import islice
 
+if __package__:
+    from .resources import redact, safe_strings
+    from . import observations as obs
+else:
+    from resources import redact, safe_strings
+    import observations as obs
+
 
 SECRET = re.compile(
-    r"(api[_-]?key|passw(or)?d|secret|authorization|access[_-]?token|refresh[_-]?token|^token$|cookie|private[_-]?key)",
+    r"(api[_-]?key|passw(or)?d|secret|authorization|access[_-]?token|refresh[_-]?token|^token$|cookie|private[_-]?key|^auth$|credentials?|^headers$|^dsn$|connection[_-]?string|database[_-]?url)",
     re.I,
 )
 MAX_VISITS = 750
@@ -36,7 +44,7 @@ def clean(value, depth=0, budget=None):
     if isinstance(value, str):
         limit = min(12000, budget[0])
         budget[0] -= len(value)
-        return value if len(value) <= limit else value[:limit] + "…"
+        return redact(value if len(value) <= limit else value[:limit] + "…")
     if value is None or isinstance(value, (bool, int)):
         return value
     if isinstance(value, float):
@@ -68,6 +76,8 @@ def clean(value, depth=0, budget=None):
             return clean(
                 value.model_dump(mode="python", exclude_none=True), depth + 1, budget
             )
+        if callable(getattr(value, "dict", None)) and hasattr(value, "__fields__"):
+            return clean(value.dict(exclude_none=True), depth + 1, budget)
         if dataclasses.is_dataclass(value):
             return clean(
                 {f.name: getattr(value, f.name) for f in dataclasses.fields(value)},
@@ -132,11 +142,11 @@ async def target(request):
 def schema(data, direction):
     try:
         getter = getattr(data, f"get_{direction}_jsonschema", None)
-        full = (
-            getter()
-            if getter
-            else getattr(data, f"get_{direction}_schema")().model_json_schema()
-        )
+        if callable(getter):
+            full = getter()
+        else:
+            model = getattr(data, f"get_{direction}_schema")()
+            full = (getattr(model, "model_json_schema", None) or model.schema)()
         # Message union schema definitions can dwarf the graph.
         return clean(
             {k: v for k, v in full.items() if k not in ("$defs", "definitions")},
@@ -147,13 +157,13 @@ def schema(data, direction):
 
 
 def runtime_node(node, node_id):
-    data = node.data
+    data = obs.field(node, "data")
     type_name = type(data).__name__
-    name = str(node.name or node.id)
+    name = str(obs.field(node, "name", "label") or node_id)
     kind = "function"
     row = {"id": node_id, "name": name}
-    if node.id in ("__start__", "__end__"):
-        kind = "input" if node.id == "__start__" else "output"
+    if node_id in ("__start__", "__end__"):
+        kind = "input" if node_id == "__start__" else "output"
         name = kind.capitalize()
     elif inspect.isclass(data):
         kind = "output" if name.endswith("Output") else "input"
@@ -180,9 +190,9 @@ def runtime_node(node, node_id):
             if isinstance(tools, dict):
                 row["tools"] = list(tools)[:100]
         if kind == "model":
-            row["model"] = str(
-                getattr(data, "model_name", None) or getattr(data, "model", "") or ""
-            )[:160]
+            model = obs.field(data, "model_name", "model", "deployment_name")
+            if isinstance(model, str):
+                row["model"] = redact(model[:160])
         row["reads"] = list(getattr(data, "input_variables", []) or [])
         row["inputs"] = schema(data, "input")
         row["outputs"] = schema(data, "output")
@@ -202,6 +212,13 @@ def runtime_node(node, node_id):
     return row
 
 
+def parameters(method):
+    try:
+        return inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return {}
+
+
 def describe(value, request):
     graph = dict(
         symbol=request["symbol"],
@@ -216,29 +233,52 @@ def describe(value, request):
     )
     getter = getattr(value, "get_graph", None)
     if getter:
-        params = inspect.signature(getter).parameters
+        params = parameters(getter)
         kwargs = {"xray": True} if "xray" in params else {}
         if "config" in params:
             kwargs["config"] = request.get("config") or None
-        raw = getter(**kwargs)
-        graph["kind"] = "LangGraph" if "__start__" in raw.nodes else "LangChain"
+        try:
+            raw = getter(**kwargs)
+        except (TypeError, NotImplementedError):
+            if not kwargs:
+                raise
+            raw = getter()
+        nodes = obs.field(raw, "nodes")
+        edges = obs.field(raw, "edges")
+        if nodes is None or edges is None:
+            raise TypeError("Graph does not expose nodes and edges.")
+        entries = list(nodes.items() if hasattr(nodes, "items") else enumerate(nodes))
+        items = [
+            (obs.field(n, "id") if obs.field(n, "id") is not None else k, n)
+            for k, n in entries
+        ]
+        graph["kind"] = (
+            "LangGraph" if any(k == "__start__" for k, n in items) else "LangChain"
+        )
         mapping = {}
-        for i, node in enumerate(raw.nodes.values()):
-            node_id = str(node.id)
+        for i, (ident, node) in enumerate(items):
+            node_id = str(ident)
             # LCEL creates fresh UUIDs on every get_graph() call.
             if graph["kind"] == "LangChain" and re.fullmatch(
                 r"[a-fA-F0-9]{32}", node_id
             ):
                 node_id = f"runnable_{i}"
-            mapping[node.id] = node_id
+            mapping[ident] = node_id
             graph["nodes"].append(runtime_node(node, node_id))
-        for edge in raw.edges:
+        for edge in edges:
+            source = obs.field(edge, "source", "from")
+            dest = obs.field(edge, "target", "to")
+            label = obs.field(edge, "data", "label")
+            if source is None and isinstance(edge, (list, tuple)) and len(edge) >= 2:
+                source, dest = edge[:2]
+            if source not in mapping or dest not in mapping:
+                continue
             graph["edges"].append(
                 {
-                    "from": mapping[edge.source],
-                    "to": mapping[edge.target],
-                    "conditional": bool(edge.conditional),
-                    "label": str(edge.data)[:200] if edge.data is not None else "",
+                    "from": mapping[source],
+                    "to": mapping[dest],
+                    "conditional": bool(obs.field(edge, "conditional")),
+                    "label": str(label)[:200] if label is not None else "",
                 }
             )
     else:
@@ -256,7 +296,10 @@ def describe(value, request):
 
 
 def callback(emit, graph):
-    from langchain_core.callbacks import BaseCallbackHandler
+    try:
+        from langchain_core.callbacks import BaseCallbackHandler
+    except ImportError:
+        from langchain.callbacks.base import BaseCallbackHandler
 
     node_ids = {n["id"] for n in graph["nodes"]}
 
@@ -285,10 +328,16 @@ def callback(emit, graph):
                 qualified = ":".join(path)
                 if qualified in node_ids:
                     node = qualified
+                elif meta.get("lc_agent_name"):
+                    # Nested task agents can share a node name with their caller.
+                    node = str(meta["lc_agent_name"]) + ":" + str(node)
             tags = kw.get("tags") or []
             if not parent and kind == "chain":
                 kind = "root"
-            elif kind == "chain" and any(tag.startswith("graph:step:") for tag in tags):
+            elif kind == "chain" and (
+                any(str(tag).startswith("graph:step:") for tag in tags)
+                or (not tags and node and node == name and "langgraph_step" in meta)
+            ):
                 kind = "node"
             if not node:
                 matching = [n["id"] for n in graph["nodes"] if n["name"] == name]
@@ -318,7 +367,41 @@ def callback(emit, graph):
                             )
                         )
                     return
-                self.starts[run] = time.perf_counter()
+                at = time.perf_counter()
+                model = meta.get("ls_model_name")
+                if kind == "model" and not model:
+                    params = kw.get("invocation_params") or {}
+                    model = obs.field(params, "model_name", "model", "deployment_name")
+                query = (
+                    obs.query_text(inputs, clean)
+                    if kind in ("retriever", "node", "tool", "chain")
+                    else ""
+                )
+                context = None
+                if kind == "model" and isinstance(inputs, (list, tuple)):
+                    messages = (
+                        inputs[0]
+                        if inputs and isinstance(inputs[0], (list, tuple))
+                        else inputs
+                    )
+                    sizes = [
+                        len(c)
+                        for item in messages
+                        if isinstance(
+                            (
+                                c := item
+                                if isinstance(item, str)
+                                else obs.field(item, "content")
+                            ),
+                            str,
+                        )
+                    ]
+                    context = dict(
+                        messages=len(messages),
+                        chars=sum(sizes),
+                        partial=len(sizes) < len(messages),
+                    )
+                self.starts[run] = (at, kind, str(name), query, node)
                 emit(
                     dict(
                         type="start",
@@ -326,10 +409,22 @@ def callback(emit, graph):
                         parent=parent,
                         node=node,
                         kind=kind,
-                        name=str(name)[:200],
+                        name=redact(str(name)[:200]),
+                        context=context,
+                        agent=redact(
+                            str(
+                                meta.get("lc_agent_name")
+                                or meta.get("ls_agent_name")
+                                or ""
+                            )
+                        )[:120],
                         step=meta.get("langgraph_step"),
-                        model=meta.get("ls_model_name"),
-                        at=round((self.starts[run] - self.start) * 1000, 2),
+                        model=redact(model[:180]) if isinstance(model, str) else None,
+                        provider=redact(str(meta["ls_provider"])[:80])
+                        if meta.get("ls_provider")
+                        else None,
+                        memory=obs.memory(),
+                        at=round((at - self.start) * 1000, 2),
                         input=clean(inputs),
                     )
                 )
@@ -337,19 +432,108 @@ def callback(emit, graph):
         def finish(self, output=None, error=None, **kw):
             run = str(kw["run_id"])
             with self.lock:
-                start = self.starts.pop(run, None)
-                if start is None:
+                info = self.starts.pop(run, None)
+                if info is None:
                     return
+                start, kind, name, query, node = info
                 event = dict(
                     type="finish",
                     id=run,
                     duration=round((time.perf_counter() - start) * 1000, 2),
+                    endMemory=obs.memory(),
                 )
-                if error is not None:
-                    event["error"] = f"{type(error).__name__}: {error}"[:3000]
+                control = (
+                    type(error).__name__
+                    if type(error).__module__.startswith("langgraph.")
+                    else None
+                )
+                if control in ("ParentCommand", "GraphInterrupt", "NodeInterrupt"):
+                    event["control"] = control
+                    event["output"] = clean(error.args[0] if error.args else None)
+                elif error is not None:
+                    event["error"] = redact(f"{type(error).__name__}: {error}"[:3000])
+                    event["fault"] = obs.fault(error)
                 else:
                     event["output"] = clean(output)
+                    if kind == "model":
+                        generations = obs.field(output, "generations")
+                        first = (
+                            generations[0][0]
+                            if generations and generations[0]
+                            else None
+                        )
+                        message = obs.field(first, "message")
+                        metadata = obs.field(message, "response_metadata") or {}
+                        llm_output = obs.field(output, "llm_output") or {}
+                        reported = obs.field(
+                            metadata, "model_name", "model", "deployment_name"
+                        ) or obs.field(llm_output, "model_name", "model")
+                        if isinstance(reported, str):
+                            event["model"] = redact(reported[:180])
+                        tokens = (
+                            obs.field(message, "usage_metadata")
+                            or obs.field(llm_output, "token_usage", "usage")
+                            or obs.field(metadata, "token_usage", "usage")
+                        )
+                        if isinstance(tokens, dict):
+                            event["tokens"] = {
+                                k: v
+                                for k, v in tokens.items()
+                                if k
+                                in (
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "total_tokens",
+                                    "prompt_tokens",
+                                    "completion_tokens",
+                                )
+                                and obs.number(v)
+                            }
+                    if kind in ("retriever", "node", "chain", "tool"):
+                        try:
+                            docs = obs.describe_documents(
+                                output, kind, name, query, clean
+                            )
+                            if docs:
+                                event["documents"] = docs
+                        except Exception:
+                            event["documentWarning"] = "Unsupported document shape"
                 emit(event)
+
+        def on_custom_event(self, name, data, *, run_id, metadata=None, **kw):
+            if not isinstance(data, dict):
+                return
+            node = (metadata or {}).get("langgraph_node")
+            if name == "agent_graph.documents":
+                stage = data.get("stage")
+                if stage not in ("chunks", "retrieval", "rerank"):
+                    return
+                batch = obs.describe_documents(
+                    data, "custom", "", obs.query_text(data, clean), clean, stage
+                )
+                if batch:
+                    emit(
+                        dict(
+                            type="documents", id=str(run_id), node=node, documents=batch
+                        )
+                    )
+            if name == "agent_graph.connection" and data.get("status") in (
+                "opened",
+                "failed",
+                "closed",
+            ):
+                driver = data.get("driver")
+                if isinstance(driver, str) and re.fullmatch(
+                    r"[a-zA-Z0-9 ._-]{1,60}", driver
+                ):
+                    emit(
+                        dict(
+                            type="connection",
+                            driver=driver,
+                            status=data["status"],
+                            node=node,
+                        )
+                    )
 
         def on_chain_start(self, serialized, inputs, **kw):
             self.begin(kw.get("run_type") or "chain", serialized, inputs, kw)
@@ -386,39 +570,119 @@ def callback(emit, graph):
     return Recorder()
 
 
-async def execute(request, emit):
-    value = await target(request)
+async def execute(request, emit, reader=None):
+    if request["action"] != "debug":
+        obs.sqlite_observer(emit)
+    env = request.get("envNames") or []
+    try:
+        value = await target(request)
+    finally:
+        if env:
+            emit(dict(type="environment", present=obs.environment_status(env)))
     graph = None
+    method = getattr(value, "ainvoke", None) or getattr(value, "invoke", None)
+    params = parameters(method)
+    accepts_config = (
+        not params
+        or "config" in params
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    )
     try:
         graph = describe(value, request)
-        emit({"type": "graph", "graph": graph})
+        graph["versions"] = obs.versions()
+        graph["capabilities"] = dict(
+            graph=callable(getattr(value, "get_graph", None)),
+            config=accepts_config,
+            asyncInvoke=callable(getattr(value, "ainvoke", None)),
+        )
+        emit({"type": "graph", "graph": safe_strings(graph)})
     except Exception as exc:
         if request["action"] == "load":
             raise
-        emit(dict(type="warning", message=f"Graph unavailable: {exc}"))
+        emit(dict(type="warning", message=redact(f"Graph unavailable: {exc}")))
     if request["action"] == "load":
         return
     config = dict(request.get("config") or {})
     if "callbacks" in config:
         raise ValueError("The callbacks field is reserved for the trace recorder.")
+    if not callable(method):
+        raise TypeError(
+            "This target exposes a graph but has no callable invoke or ainvoke."
+        )
+    if not accepts_config and config:
+        raise TypeError("This target does not accept a runnable config.")
+    profile = None
+    handler = None
     if request["action"] == "run":
-        config["callbacks"] = [callback(emit, graph or {"nodes": [], "kind": ""})]
+        if accepts_config:
+            try:
+                handler = callback(emit, graph or {"nodes": [], "kind": ""})
+                config["callbacks"] = [handler]
+            except ImportError:
+                emit(
+                    dict(
+                        type="warning",
+                        message="Callback API unavailable. Showing final output and process metrics.",
+                    )
+                )
+        else:
+            emit(
+                dict(
+                    type="warning",
+                    message="No config parameter. Showing final output and process metrics.",
+                )
+            )
+        profile = obs.Profile(emit, request.get("profile") is True)
+        profile.begin()
     start = time.perf_counter()
-    if hasattr(value, "ainvoke"):
-        result = await value.ainvoke(request["input"], config=config)
-    else:
-        result = value.invoke(request["input"], config=config)
+    if handler:
+        handler.start = start
+    try:
+        payload = request["input"]
+        if reader:
+            settings = config.setdefault("configurable", {})
+            settings.setdefault("thread_id", "traceotter-" + str(uuid.uuid4()))
+        while True:
+            # One invocation per explicit user action, including each approved resume.
+            result = method(payload, **({"config": config} if accepts_config else {}))
+            if inspect.isawaitable(result):
+                result = await result
+            pending = obs.field(result, "__interrupt__", "interrupts")
+            if not pending or not reader:
+                break
+            from langgraph.types import Command
+
+            emit(dict(type="interrupt", pending=clean(pending)))
+            line = reader.readline()
+            if not line:
+                raise RuntimeError("Resume input closed.")
+            payload = Command(resume=json.loads(line)["resume"])
+    finally:
+        elapsed = (time.perf_counter() - start) * 1000
+        if profile:
+            try:
+                profile.finish()
+            except Exception:
+                emit(
+                    dict(
+                        type="warning",
+                        message="Allocation details unavailable for this interpreter.",
+                    )
+                )
     emit(
         dict(
             type="result",
             output=clean(result),
-            duration=round((time.perf_counter() - start) * 1000, 2),
+            paused=bool(pending),
+            duration=round(elapsed, 2),
         )
     )
 
 
 def main():
-    debug = len(sys.argv) > 1
+    reader = None
+    interactive = sys.argv[1:] == ["--interactive"]
+    debug = len(sys.argv) > 1 and not interactive
     if debug:
         file = Path(sys.argv[1])
         try:
@@ -430,29 +694,40 @@ def main():
             if event["type"] == "result":
                 print(json.dumps(event["output"], ensure_ascii=False, indent=2))
     else:
-        request = json.load(sys.stdin)
+        if interactive:
+            reader = sys.stdin
+            request = json.loads(reader.readline())
+            sys.stdin = io.StringIO()
+        else:
+            request = json.load(sys.stdin)
         # Keep user prints and native libraries off the JSON-lines protocol.
         stream = os.fdopen(os.dup(1), "w", encoding="utf-8")
         os.dup2(2, 1)
 
+        stream_lock = threading.Lock()
+
         def emit(event):
-            print(
-                json.dumps(event, ensure_ascii=True, allow_nan=False),
-                file=stream,
-                flush=True,
-            )
+            line = json.dumps(event, ensure_ascii=True, allow_nan=False)
+            with stream_lock:
+                print(line, file=stream, flush=True)
 
     sys.argv = [request["path"]]
     try:
-        asyncio.run(execute(request, emit))
+        asyncio.run(execute(request, emit, reader))
     except BaseException as exc:
         if debug:
             raise
         emit(
             dict(
                 type="error",
-                message=f"{type(exc).__name__}: {exc}"[:3000],
-                traceback=traceback.format_exc()[-8000:],
+                message=redact(f"{type(exc).__name__}: {exc}"[:3000]),
+                fault=obs.fault(exc),
+                traceback=redact(
+                    "\n".join(
+                        f"{frame.filename}:{frame.lineno} in {frame.name}"
+                        for frame in traceback.extract_tb(exc.__traceback__)
+                    )[-8000:]
+                ),
             )
         )
         sys.exit(1)

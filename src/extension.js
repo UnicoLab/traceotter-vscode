@@ -10,14 +10,14 @@ const { window, workspace, commands } = vscode;
 
 const isSource = (doc) => doc?.uri.scheme === 'file' && doc.languageId === 'python';
 const candidate = (source) =>
-    /\b(?:StateGraph|MessageGraph|create_agent|create_react_agent|RunnableSequence|entrypoint)\s*\(|(?:from|import)\s+lang(?:graph|chain\w*)\b[\s\S]*\|/.test(
+    /\b(?:StateGraph|MessageGraph|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|entrypoint)\s*\(|(?:from|import)\s+lang(?:graph|chain\w*)\b[\s\S]*\|/.test(
         source,
     );
 const label = (g) => g.symbol + (g.factory ? '()' : '');
 const folderOf = (uri) => workspace.getWorkspaceFolder(uri);
 const cwdOf = (uri) => folderOf(uri)?.uri.fsPath || path.dirname(uri.fsPath);
 const config = (uri) => workspace.getConfiguration('agentGraph', uri);
-const report = (e) => window.showErrorMessage('Agent Graph Studio · ' + e.message);
+const report = (e) => window.showErrorMessage('TraceOtter · ' + e.message);
 
 class Studio {
     constructor(ctx, doc, closed, automatic, action, preferred) {
@@ -146,6 +146,10 @@ class Studio {
                 ...result,
                 action: this.action,
                 preferred: this.preferred,
+                limits: {
+                    slowMs: config(this.uri).get('slowCallMs', 2000),
+                    heapMiB: config(this.uri).get('heapGrowthMiB', 16),
+                },
             });
             this.action = this.preferred = undefined;
             this.select(window.activeTextEditor);
@@ -163,17 +167,44 @@ class Studio {
             case 'ready':
             case 'refresh':
                 return this.refresh();
+            case 'resume':
+                trusted();
+                if (this.resume && this.job && !this.job.signal.aborted) {
+                    this.resume(m.value);
+                    this.resume = undefined;
+                }
+                return;
             case 'stop':
                 this.job?.abort();
                 return;
+            case 'references': {
+                const files = await window.showOpenDialog({
+                    canSelectMany: false,
+                    filters: { 'Reference data': ['json'] },
+                    openLabel: 'Read reference data',
+                });
+                if (!files?.length) return;
+                const file = files[0];
+                if ((await workspace.fs.stat(file)).size > 1048576)
+                    return this.send({ type: 'references', error: 'Use a JSON file smaller than 1 MiB.' });
+                const text = Buffer.from(await workspace.fs.readFile(file)).toString('utf8');
+                return this.send({ type: 'references', text });
+            }
             case 'source': {
                 const graph = this.result?.graphs.find((g) => label(g) === m.target);
                 const runtime = this.runtime && label(this.runtime) === m.target ? this.runtime : undefined;
-                const point =
-                    m.edge !== undefined
-                        ? graph?.edges[m.edge]
-                        : graph?.nodes.find((n) => n.id === m.id && Number.isInteger(n.line)) ||
-                          runtime?.nodes.find((n) => n.id === m.id);
+                let point;
+                if (Number.isInteger(m.allocation)) {
+                    const a = this.allocations?.[m.allocation];
+                    if (a) point = { ...a, file: path.resolve(cwdOf(this.uri), a.file) };
+                } else if (Number.isInteger(m.resource)) {
+                    point = (graph?.resources || this.result?.resources)?.[m.resource];
+                } else
+                    point =
+                        m.edge !== undefined
+                            ? graph?.edges[m.edge]
+                            : graph?.nodes.find((n) => n.id === m.id && Number.isInteger(n.line)) ||
+                              runtime?.nodes.find((n) => n.id === m.id);
                 if (!Number.isInteger(point?.line)) return;
                 const file = point.file || this.uri.fsPath;
                 const relative = path.relative(cwdOf(this.uri), file);
@@ -200,6 +231,8 @@ class Studio {
         trusted();
         if (this.job) return;
         const request = validateRequest(m, this.uri.fsPath);
+        request.envNames = [...new Set((this.result?.resources || []).flatMap((r) => r.env))];
+        this.allocations = [];
         const blockUnsaved = () => {
             if (this.stale || !this.result) throw Error('Wait for a fresh source preview or choose Refresh.');
             if (workspace.textDocuments.some((doc) => doc.isDirty && this.watched.has(doc.uri.fsPath)))
@@ -225,15 +258,18 @@ class Studio {
                     cwd,
                     seconds: config(this.uri).get('timeoutSeconds', 180),
                     signal: abort.signal,
-                    onEvent: (event) => {
+                    onEvent: (event, resume) => {
+                        if (event.type === 'interrupt') this.resume = resume;
                         if (event.type === 'graph') this.runtime = event.graph;
+                        if (event.type === 'profile') this.allocations = event.allocations;
                         this.send(event);
                     },
                 });
             }
         } catch (e) {
-            this.send({ type: 'error', message: e.message });
+            this.send({ type: 'error', message: e.message, fault: e.fault });
         } finally {
+            this.resume = undefined;
             this.job = undefined;
             this.send({ type: 'done' });
         }
@@ -327,15 +363,61 @@ function activate(ctx) {
     }
     command('open', (uri) => open(uri));
     command('pick', () => pick());
+    command('toggleLive', async () => {
+        trusted();
+        const uri =
+            window.activeTextEditor?.document.uri ||
+            [...panels.values()].find((s) => s.panel.active)?.uri ||
+            workspace.workspaceFolders?.[0]?.uri;
+        const cfg = config(uri);
+        const enable = !cfg.get('autoShowGraph', false);
+        await cfg.update(
+            'autoShowGraph',
+            enable,
+            uri && folderOf(uri)
+                ? vscode.ConfigurationTarget.WorkspaceFolder
+                : vscode.ConfigurationTarget.Global,
+        );
+        if (enable && isSource(window.activeTextEditor?.document)) {
+            dismissed.delete(uri.toString());
+            active(window.activeTextEditor);
+        }
+        window.setStatusBarMessage('TraceOtter · Automatic preview ' + (enable ? 'on' : 'off'), 3500);
+    });
     for (const action of ['load', 'run', 'debug']) command(action, (uri) => open(uri, action));
     command('example', async () => {
         trusted();
         const chosen = await window.showQuickPick(
             [
                 {
+                    label: 'SQLite retrieval and reranking',
+                    description: 'Chunk documents, search and compare rankings',
+                    name: 'research.py',
+                },
+                {
                     label: 'Support workflow',
                     description: 'Conditional routes and a retry loop',
                     name: 'support.py',
+                },
+                {
+                    label: 'Human approval',
+                    description: 'Pause and resume an in-memory checkpoint',
+                    name: 'approval.py',
+                },
+                {
+                    label: 'Deep Agents',
+                    description: 'Lead and policy expert · needs deepagents',
+                    name: 'deep_agent.py',
+                },
+                {
+                    label: 'Swarm',
+                    description: 'Reception to billing · needs langgraph-swarm',
+                    name: 'swarm.py',
+                },
+                {
+                    label: 'Supervisor',
+                    description: 'Delegate to a reviewer · needs langgraph-supervisor',
+                    name: 'supervisor.py',
                 },
                 {
                     label: 'Tool agent',
@@ -379,12 +461,15 @@ function activate(ctx) {
     listen(
         workspace.onDidChangeTextDocument((e) => {
             if (!e.contentChanges.length || !isSource(e.document)) return;
+            if (window.activeTextEditor?.document === e.document && !panels.has(e.document.uri.toString()))
+                active(window.activeTextEditor);
             for (const panel of panels.values())
                 if (panel.watched.has(e.document.uri.fsPath)) panel.changed();
         }),
     );
     listen(
         workspace.onDidChangeConfiguration((e) => {
+            if (e.affectsConfiguration('agentGraph.autoShowGraph')) active(window.activeTextEditor);
             if (e.affectsConfiguration('agentGraph.pythonPath'))
                 for (const panel of panels.values()) panel.changed();
         }),
@@ -400,7 +485,7 @@ function activate(ctx) {
                         Math.max(
                             0,
                             source.search(
-                                /^(?!\s*(from|import)\b).*\b(StateGraph|MessageGraph|create_agent|create_react_agent|RunnableSequence|entrypoint)\s*\(|^.*\s\|\s/m,
+                                /^(?!\s*(from|import)\b).*\b(StateGraph|MessageGraph|create_agent|create_react_agent|create_deep_agent|create_swarm|create_supervisor|RunnableSequence|RunnableParallel|RunnableBranch|RunnableMap|entrypoint)\s*\(|^.*\s\|\s/m,
                             ),
                         ),
                     );

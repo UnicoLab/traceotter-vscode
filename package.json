@@ -1,8 +1,8 @@
 {
   "name": "agent-graph-studio",
-  "displayName": "Agent Graph Studio",
-  "description": "Visualize, run and debug Python LangGraph agents and LangChain runnables. Inspect state, prompts, tools and execution traces.",
-  "version": "0.1.0",
+  "displayName": "TraceOtter",
+  "description": "Visualize LangGraph, LangChain and Deep Agents in Python. Debug RAG, inspect agent handoffs, follow state and profile memory.",
+  "version": "0.2.0",
   "publisher": "UnicoLab",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -15,11 +15,17 @@
     "Programming Languages"
   ],
   "keywords": [
+    "deepagents",
+    "swarm",
+    "traceotter",
     "python",
     "langgraph",
     "langchain",
     "agent",
-    "trace"
+    "trace",
+    "rag",
+    "retrieval",
+    "debugging"
   ],
   "main": "./src/extension.js",
   "extensionKind": [
@@ -42,38 +48,44 @@
       {
         "command": "agentGraph.open",
         "title": "Show Agent Graph",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(type-hierarchy)"
       },
       {
         "command": "agentGraph.pick",
         "title": "Open Agent from Workspace",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(search)"
       },
       {
         "command": "agentGraph.example",
         "title": "Create Offline Example",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(new-file)"
       },
       {
         "command": "agentGraph.load",
         "title": "Load Runtime Graph",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(inspect)"
       },
       {
         "command": "agentGraph.run",
         "title": "Run with Trace",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(play)"
       },
       {
         "command": "agentGraph.debug",
         "title": "Debug with Breakpoints",
-        "category": "Agent Graph Studio",
+        "category": "TraceOtter",
         "icon": "$(debug-alt)"
+      },
+      {
+        "command": "agentGraph.toggleLive",
+        "title": "Toggle Automatic Graph Preview",
+        "category": "TraceOtter",
+        "icon": "$(eye)"
       }
     ],
     "menus": {
@@ -93,7 +105,7 @@
       ]
     },
     "configuration": {
-      "title": "Agent Graph Studio",
+      "title": "TraceOtter",
       "properties": {
         "agentGraph.pythonPath": {
           "type": "string",
@@ -114,6 +126,20 @@
           "maximum": 3600,
           "scope": "resource",
           "description": "Time limit for loading or running an agent outside the debugger."
+        },
+        "agentGraph.slowCallMs": {
+          "type": "integer",
+          "default": 2000,
+          "minimum": 0,
+          "scope": "resource",
+          "description": "Warn on traced calls exceeding this many milliseconds. Zero disables the warning."
+        },
+        "agentGraph.heapGrowthMiB": {
+          "type": "integer",
+          "default": 16,
+          "minimum": 0,
+          "scope": "resource",
+          "description": "Warn when traced Python heap growth exceeds this many MiB during one run. Zero disables the warning."
         }
       }
     }
@@ -123,7 +149,9 @@
     "vscode:prepublish": "npm run build",
     "prepackage": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\"",
     "package": "vsce package --allow-missing-repository --no-rewrite-relative-links --no-dependencies --out dist/agent-graph-studio.vsix",
+    "postpackage": "node -e \"require('node:fs').copyFileSync('dist/agent-graph-studio.vsix','dist/traceotter.vsix')\"",
     "test": "node --test test/*.test.js && node test/python-tests.js",
+    "test:compat": "python3 test/compatibility.py",
     "test:host": "node test/launch-host.js",
     "format": "prettier --write src ui test/*.js media/studio.css media/studio.html"
   },
