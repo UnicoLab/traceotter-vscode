@@ -41,12 +41,23 @@ function dialog(title, confirm, submit, cancel = 'Cancel') {
     const actions = el('div', 'actions');
     actions.append(close, accept);
     form.append(name, body, error, actions);
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
         e.preventDefault();
+        if (accept.disabled) return;
+        error.textContent = '';
         try {
-            if (submit() !== false) d.close();
+            const result = submit();
+            if (result?.then) {
+                form.inert = true;
+                d.oncancel = (e) => e.preventDefault();
+                if ((await result) !== false) d.close();
+            } else if (result !== false) d.close();
         } catch (err) {
             error.textContent = err.message;
+            error.scrollIntoView({ block: 'nearest' });
+        } finally {
+            form.inert = false;
+            d.oncancel = null;
         }
     };
     d.replaceChildren(form);
@@ -54,7 +65,7 @@ function dialog(title, confirm, submit, cancel = 'Cancel') {
         d.replaceChildren();
         d.onclose = null;
     };
-    return { body, accept, open: () => d.showModal() };
+    return { body, accept, actions, close, error, form, open: () => d.showModal() };
 }
 
 function diffs(container, comparison, previous = 'Baseline', now = 'Current') {

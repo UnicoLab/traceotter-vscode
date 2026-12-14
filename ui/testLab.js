@@ -5,6 +5,8 @@ import { snapshot, compareRuns, evaluateCase, report, finalRanking, coverage } f
 import { row, hint, field, selection, budget, dialog, fold, metrics } from './labControls';
 import { MAX_CASES, captureSuite, summarize } from './dataset.cjs';
 import { datasetView, datasetEditor, reviewAnswer } from './datasetView';
+import { pointEditor } from './pointEditor';
+import { saveProject, browse, health, fileStatus } from './projectData';
 const count = (n) => (n == null ? '—' : n.toLocaleString());
 const signed = (n) => (n === 0 ? 'Same' : (n > 0 ? '+' : '−') + count(Math.abs(n)));
 
@@ -15,6 +17,8 @@ export class Lab {
         this.execute = execute;
         this.restore = restore;
         this.file = file;
+        this.requests = new Map();
+        this.nonce = 0;
         this.reset();
     }
     reset() {
@@ -34,9 +38,24 @@ export class Lab {
         if (!this.sets.has(target)) this.sets.set(target, { name: target + ' tests', history: [] });
         return this.sets.get(target);
     }
+    request(body) {
+        const requestId = ++this.nonce;
+        return new Promise((resolve, reject) => {
+            this.requests.set(requestId, { resolve, reject });
+            this.file({ ...body, target: this.target, requestId });
+        });
+    }
     fileResponse(m) {
+        const pending = this.requests.get(m.requestId);
+        if (pending) {
+            this.requests.delete(m.requestId);
+            if (m.error) pending.reject(Error(m.error));
+            else pending.resolve(m);
+            return;
+        }
+        if (m.action === 'cancelled') return;
         if (m.target !== this.target || this.batch || this.s.busy) return;
-        if (m.action === 'opened') return datasetEditor(this, m.text, m.format);
+        if (m.action === 'opened') return datasetEditor(this, m.text, m.format, m.managed ? m : null);
         this.dataset.message = m.error || 'Saved ' + m.name;
         const feedback = document.querySelector('#lab-dialog[open] .dataset-feedback');
         if (feedback) {
@@ -64,7 +83,10 @@ export class Lab {
     }
     traceActions(out) {
         if (!this.ready) return;
-        const buttons = row(button('Save case', () => this.edit()));
+        const buttons = row(
+            button('Save case', () => this.edit()),
+            button('Create from trace', () => pointEditor(this, { trace: true }), 'link'),
+        );
         if (this.baseline !== this.current) buttons.prepend(button('Pin baseline', () => this.pin()));
         if (this.diff) buttons.prepend(button('Compare runs', () => this.show('compare'), 'primary'));
         out.append(buttons);
@@ -171,6 +193,8 @@ export class Lab {
                     avoid: avoid.value,
                 };
                 this.dataset.latest = null;
+                this.dataset.dirty = true;
+                this.dataset.message = '';
                 if (existing) this.library.splice(this.library.indexOf(existing), 1, record);
                 else this.library.push(record);
                 this.show('suite');
@@ -359,7 +383,7 @@ export class Lab {
         else if (this.mode === 'compare') this.compare(out);
         else this.suite(out);
         const privacy = el('div', 'lab-bottom');
-        privacy.append(hint('Local to this panel · ' + (this.target || 'Select a target')));
+        privacy.append(hint('Target · ' + (this.target || 'Select a target')));
         if (this.library.length || this.baseline || this.dataset.pin)
             privacy.append(
                 button(
@@ -373,7 +397,7 @@ export class Lab {
                         });
                         modal.body.append(
                             hint(
-                                'Removes all cases and the baseline across targets. Use Clear in Trace to erase the current run and editor drafts too.',
+                                'Removes cases and baselines from this panel, including unsaved edits. Files on disk stay intact. Use Clear in Trace to erase the current run and editor drafts too.',
                             ),
                         );
                         modal.open();
@@ -388,12 +412,19 @@ export class Lab {
         if (!cases.length) {
             const intro = el('section', 'lab-welcome');
             intro.append(
-                el('strong', '', 'Catch a regression before you ship'),
+                el('strong', '', 'What should your agent get right?'),
                 hint(
-                    'Run an agent, save the request and choose what must stay true. Check output fields, guard a route or set a latency budget.',
+                    'Start with one question and an expected answer. You can run it later or build a whole dataset first.',
                 ),
             );
             out.append(intro);
+            if (this.s.graph)
+                out.append(
+                    row(
+                        button('Create data point', () => pointEditor(this), 'primary'),
+                        button('Browse project', () => browse(this), 'link'),
+                    ),
+                );
         } else {
             const done = cases.filter((c) => c.result);
             const passed = done.filter((c) => c.result.status === 'Pass').length;
@@ -405,6 +436,16 @@ export class Lab {
                     ['Slowest', elapsed.length ? duration(Math.max(...elapsed)) : '—', 'measured run'],
                 ]),
             );
+        }
+        if (cases.length) {
+            out.append(
+                fileStatus(this),
+                row(
+                    button('Create data point', () => pointEditor(this)),
+                    button('Save dataset', () => saveProject(this), 'link'),
+                ),
+            );
+            health(this, out, (c) => pointEditor(this, { existing: c }));
         }
         const reach = coverage(this.s.graph, cases);
         if (reach) {
@@ -443,6 +484,9 @@ export class Lab {
                 ),
             );
         const completed = cases.filter((c) => c.result);
+        const issues = completed.filter((c) => c.result.status !== 'Pass');
+        if (issues.length && issues.length < cases.length)
+            out.append(button('Rerun flagged · ' + issues.length, () => this.confirm(issues), 'link', 'run'));
         const filter = completed.length > 1 ? this.dataset.filter || 'all' : 'all';
         if (completed.length > 1) {
             const status = selection(
@@ -471,9 +515,18 @@ export class Lab {
                       : c.result && c.result.status !== 'Pass'),
         );
         if (cases.length && !shown.length) out.append(hint('No cases match this filter.'));
+        const search = el('input', 'case-search');
+        search.type = 'search';
+        search.placeholder = 'Find by name, ID, notes or input';
+        search.setAttribute('aria-label', 'Search data points');
+        const noHits = hint('No data points match your search.');
+        noHits.hidden = true;
+        const cards = [];
+        if (shown.length > 2) out.append(search, noHits);
         for (const c of shown) {
             const card = el('section', 'lab-case');
             const r = c.result;
+            cards.push({ card, c });
             const head = el('div', 'lab-head');
             head.append(
                 el('strong', '', c.name),
@@ -518,6 +571,15 @@ export class Lab {
                         button('Review answer', () => reviewAnswer(this, c), 'link'),
                     );
             }
+            const info = el('details', 'point-inspect');
+            info.append(el('summary', '', 'Input and expectation'), data('Input', c.input));
+            if (c.expectation) info.append(data('Expected output', c.expectation.value));
+            card.append(info);
+            const editRow = row(
+                button('Edit data point', () => pointEditor(this, { existing: c }), 'link'),
+                button('Duplicate', () => pointEditor(this, { copy: c }), 'link'),
+            );
+            card.append(editRow);
             const links = row(
                 button('Run', () => this.confirm([c]), 'link', 'run'),
                 button('Open input', () => this.restore(c), 'link'),
@@ -526,6 +588,8 @@ export class Lab {
                     'Remove',
                     () => {
                         this.dataset.latest = null;
+                        this.dataset.dirty = true;
+                        this.dataset.message = '';
                         this.library.splice(this.library.indexOf(c), 1);
                         this.show('suite');
                     },
@@ -535,6 +599,17 @@ export class Lab {
             card.append(links);
             out.append(card);
         }
+        search.oninput = () => {
+            const query = search.value.trim().toLowerCase();
+            let visible = 0;
+            for (const { card, c } of cards) {
+                card.hidden =
+                    !!query &&
+                    ![c.name, c.id, c.notes, JSON.stringify(c.input)].join(' ').toLowerCase().includes(query);
+                if (!card.hidden) visible++;
+            }
+            noHits.hidden = visible !== 0;
+        };
     }
     compare(out) {
         const a = this.baseline,

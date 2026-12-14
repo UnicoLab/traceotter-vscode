@@ -323,6 +323,8 @@ async function run() {
             frame.locator(root).getByRole('button', { name, exact: true }).click();
         const labField = (name) => frame.locator('#lab-dialog').getByLabel(name, { exact: true });
         assert.equal(await frame.locator('.credit a').first().getAttribute('href'), 'https://unicolab.ai/');
+        await require('./guided-host')({ frame, root, click, labButton, labField, shot, until });
+        await openExample('support');
         await click('#run');
         await click('#input-json');
         await frame.locator('#input').fill('{"question":"Can I return my order?"}');
@@ -427,6 +429,22 @@ async function run() {
             'Verified YAML, JSON, pinned suite, labeled runs, changed answers and reviewer feedback.',
         );
         await openExample('trails');
+        await click('[data-tab=tests]');
+        await labButton('Create data point');
+        await labField('Data point name').fill('Short coastal walk');
+        const pointInput = frame.locator('#point-input-fields');
+        await pointInput.getByLabel('$.query', { exact: true }).fill('lighthouse');
+        await pointInput.getByLabel('$.filters.hours', { exact: true }).fill('9');
+        await labButton('Next · Expected output', '#lab-dialog');
+        assert.match(await frame.locator('#lab-dialog [role=alert]').innerText(), /at most 8/);
+        await pointInput.getByLabel('$.filters.hours', { exact: true }).fill('3');
+        await labButton('Next · Expected output', '#lab-dialog');
+        await labField('Success criterion').selectOption('none');
+        await labButton('Next · Storage', '#lab-dialog');
+        await labField('Storage format').selectOption('memory');
+        await labButton('Keep in panel', '#lab-dialog');
+        await until(async () => (await frame.locator('.lab-case').count()) === 1, 'panel-only case');
+        assert.equal(fs.readdirSync(path.join(root, 'datasets')).length, 1);
         await click('#run');
         const requestField = (name) =>
             frame.locator('#input-fields').getByLabel('$.' + name, { exact: true });

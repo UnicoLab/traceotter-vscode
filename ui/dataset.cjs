@@ -90,9 +90,7 @@ function readBaseline(b) {
     }
     return { name: string(b.name, 'Baseline name'), results: b.results };
 }
-function parseDataset(text, target) {
-    if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BYTES)
-        fail('Use a dataset of at most 2 MiB.');
+function readDocument(text) {
     const doc = YAML.parseDocument(text, {
         schema: 'core',
         uniqueKeys: true,
@@ -114,7 +112,58 @@ function parseDataset(text, target) {
         if (YAML.isPair(item) && typeof item.key?.value !== 'string')
             fail('Use string keys. Quote numeric or boolean keys.');
     });
-    const data = doc.toJS({ maxAliasCount: 0 });
+    return doc.toJS({ maxAliasCount: 0 });
+}
+
+// Each physical line contains a case. Optional file metadata lives on the first
+// case so a streaming consumer never needs to skip a non-example header.
+function readLines(text) {
+    const data = { version: 1, name: 'Imported examples', cases: [] };
+    for (const [i, line] of text.split(/\r?\n/).entries()) {
+        if (!line.trim()) continue;
+        if (data.cases.length >= MAX_CASES) fail('Use up to ' + MAX_CASES + ' data points.');
+        let row;
+        try {
+            row = JSON.parse(line);
+            if (!plain(row)) fail('An object is required.');
+            readDocument(line); // Also catch duplicate mapping keys instead of silently keeping the last.
+        } catch {
+            fail('JSONL line ' + (i + 1) + ' needs one JSON object with unique keys.');
+        }
+        if (has(row, '_traceotter')) {
+            if (data.cases.length) fail('JSONL metadata belongs on the first data point.');
+            const meta = row._traceotter;
+            checkKeys(meta, ['name', 'version', 'baseline'], 'JSONL metadata');
+            Object.assign(data, meta);
+            delete row._traceotter;
+        }
+        if (has(row, 'output')) {
+            if (has(row, 'expected')) fail('JSONL line ' + (i + 1) + ' specifies both expected and output.');
+            row.expected = row.output;
+            delete row.output;
+        }
+        if (!has(row, 'input')) fail('JSONL line ' + (i + 1) + ' needs input.');
+        if (!has(row, 'id')) row.id = 'case-' + (data.cases.length + 1);
+        data.cases.push(row);
+    }
+    return data;
+}
+function detectFormat(text) {
+    const first = text.trimStart().split(/\r?\n/, 1)[0];
+    if (first?.startsWith('{')) {
+        try {
+            const row = JSON.parse(first);
+            if (plain(row) && has(row, 'input') && !has(row, 'cases')) return 'jsonl';
+        } catch {
+            /* Multi-line document. */
+        }
+    }
+    return 'yaml';
+}
+function parseDataset(text, target, format) {
+    if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BYTES)
+        fail('Use a dataset of at most 2 MiB.');
+    const data = (format || detectFormat(text)) === 'jsonl' ? readLines(text) : readDocument(text);
     cleanTree(data);
     checkKeys(data, ['version', 'name', 'cases', 'baseline'], 'Dataset');
     if (data.version !== 1) fail('Use dataset version 1.');
@@ -170,6 +219,14 @@ function encodeCase(c) {
 function encodeDataset(name, cases, baseline, format = 'yaml') {
     const doc = { version: 1, name, cases: cases.map(encodeCase) };
     if (baseline) doc.baseline = baseline;
+    if (format === 'jsonl') {
+        const { cases, ...meta } = doc;
+        return (
+            cases
+                .map((row, index) => JSON.stringify(index === 0 ? { ...row, _traceotter: meta } : row))
+                .join('\n') + '\n'
+        );
+    }
     return format === 'json'
         ? JSON.stringify(doc, null, 2) + '\n'
         : YAML.stringify(doc, { aliasDuplicateObjects: false, lineWidth: 0 });
@@ -231,6 +288,7 @@ function compareSuite(base, current) {
 }
 module.exports = {
     MAX_CASES,
+    detectFormat,
     parseDataset,
     encodeDataset,
     compareSuite,

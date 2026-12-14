@@ -1,6 +1,6 @@
 # Releases and updates
 
-Each successful push to `main` publishes an installable VSIX and checksum on [GitHub Releases](https://github.com/UnicoLab/traceotter-vscode/releases). The [workflow](https://github.com/UnicoLab/traceotter-vscode/actions/workflows/release.yml) deploys this documentation and can publish the same file to Visual Studio Marketplace.
+Each successful push to `main` publishes an installable VSIX and checksum on [GitHub Releases](https://github.com/UnicoLab/traceotter-vscode/releases). The [workflow](https://github.com/UnicoLab/traceotter-vscode/actions/workflows/release.yml) deploys this documentation and publishes the same tested file to the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=UnicoLab.agent-graph-studio) using Trusted Publishing.
 
 ## Install or verify a release
 

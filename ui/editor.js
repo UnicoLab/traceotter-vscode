@@ -18,7 +18,7 @@ function parse(text, path) {
         throw Error(path + ' needs valid JSON. ' + e.message);
     }
 }
-function form(container, schema, value, partial) {
+function form(container, schema, value, partial, reportError) {
     // Read through closures to preserve the distinction between absent, false, zero and null.
     let budget = 180;
     function build(parent, name, model, initial, path, depth, remove) {
@@ -159,7 +159,7 @@ function form(container, schema, value, partial) {
                     const create = () => {
                         const k = keyName.value;
                         if (!k || rows.has(k)) {
-                            error(Error('Choose a unique, nonempty key.'));
+                            reportError(Error('Choose a unique, nonempty key.'));
                             return;
                         }
                         keyName.value = '';
@@ -238,13 +238,14 @@ function form(container, schema, value, partial) {
     return build(container, 'Value', schema, value, '$', 0, null);
 }
 
-function editor(id, schema, initial, mode) {
-    const raw = get(id);
-    const root = get(id + '-editor');
+export function editor(id, schema, initial, mode, options = {}) {
+    const raw = options.raw || get(id);
+    const root = options.root || get(id + '-editor');
+    const reportError = options.error || error;
     const heading = el('div', 'editor-heading');
     const content = el('div', 'fields');
     content.id = id + '-fields';
-    const name = id === 'input' ? 'Input' : 'Expected output';
+    const name = options.name || (id === 'input' ? 'Input' : 'Expected output');
     heading.append(el('strong', '', name));
     if (schema?.title) heading.append(el('span', 'model-name', schema.title));
     let read;
@@ -266,7 +267,7 @@ function editor(id, schema, initial, mode) {
     }
     function switchTo(next) {
         try {
-            get('invalid').hidden = true;
+            if (!options.error) get('invalid').hidden = true;
             const toFields = next === 'fields';
             if (read && raw.hidden && toFields) return;
             if (toFields) {
@@ -274,14 +275,14 @@ function editor(id, schema, initial, mode) {
                 if (raw.value.length > 65000)
                     throw Error('Use JSON for values larger than 65,000 characters.');
                 content.replaceChildren();
-                read = form(content, schema, value, id === 'expected');
+                read = form(content, schema, value, options.partial ?? id === 'expected', reportError);
             } else if (read && raw.hidden) raw.value = pretty(readValue(true));
             fields.setAttribute('aria-pressed', String(toFields));
             json.setAttribute('aria-pressed', String(!toFields));
             raw.hidden = toFields;
             content.hidden = !toFields;
         } catch (e) {
-            error(e);
+            reportError(e);
         }
     }
     raw.hidden = false;

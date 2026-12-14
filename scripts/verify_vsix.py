@@ -57,6 +57,7 @@ def verify(version):
             "examples/langgraph.json",
             "examples/references.json",
             "examples/support.traceotter.yaml",
+            "examples/support.traceotter.jsonl",
         }
         for directory, extension, names in [
             (

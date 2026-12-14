@@ -2,7 +2,9 @@
 
 Two answers can look equally convincing even when one bypassed a required step. Use **Test Lab** to compare two executions of the same target, then turn the behavior you want into repeatable checks in this VS Code panel.
 
-For reusable business examples, YAML and JSON files, reviewer feedback and comparisons across full runs, [build a project dataset](datasets.md).
+For reusable business examples, JSONL, YAML and JSON files, reviewer feedback and comparisons across full runs, [build a project dataset](datasets.md).
+
+**Starting with a question?** [Create a data point](datasets.md#create-a-data-point) without running the agent. **Already have a result?** Choose **Trace → Create from trace** to check the original request and adjust the expected response before saving.
 
 ## Catch a route change in two runs
 

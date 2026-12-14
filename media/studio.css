@@ -2855,3 +2855,256 @@ body[data-tab='tests'] #details {
         flex-wrap: wrap;
     }
 }
+
+/* Guided data point creation and project storage */
+#lab-dialog:has(.point-steps),
+#lab-dialog:has(.storage) {
+    width: min(616px, 95vw);
+    padding: 0;
+    scroll-padding-bottom: 72px;
+}
+#lab-dialog:has(.point-steps) form,
+#lab-dialog:has(.storage) form {
+    padding: 18px 22px 0;
+}
+#lab-dialog:has(.storage) .actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--base);
+    z-index: 5;
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+    flex-wrap: wrap;
+}
+#lab-dialog:has(.storage) .actions .link {
+    margin-right: auto;
+}
+.point-steps {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1fr;
+    padding: 0;
+    list-style: none;
+    background: var(--pane);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.point-steps li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 550;
+    padding: 11px 9px;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+}
+.point-steps li span {
+    background: var(--raised);
+    font-size: 11px;
+    display: grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 50%;
+}
+.point-steps li[aria-current] {
+    background: var(--wash);
+    color: var(--mint);
+    border-bottom-color: currentColor;
+}
+.point-steps li[aria-current] span {
+    background: var(--mint);
+    color: var(--ink);
+}
+.point-steps .complete span {
+    color: var(--mint);
+    box-shadow: 0 0 0 1px currentColor;
+}
+.point-page .editor {
+    margin: 14px 0;
+}
+.point-page .editor input[type='checkbox'] {
+    width: auto;
+}
+.point-page .editor select {
+    margin-top: 0;
+}
+.point-page .editor .field-tools input {
+    width: 50%;
+}
+.point-page .editor .field-tools select {
+    max-width: 100%;
+    width: auto;
+}
+.point-page .editor .field-tools {
+    flex-wrap: wrap;
+}
+.point-page .editor .model-name {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    max-width: 40%;
+}
+.point-page .editor .editor-heading {
+    flex-wrap: wrap;
+}
+.point-page .editor .field-head label {
+    margin: 0;
+}
+.point-page .editor textarea {
+    max-height: 215px;
+}
+.point-rules,
+.extra-phrase,
+.storage-preview,
+.dataset-audit {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 12px 0;
+    padding: 10px;
+    background: var(--pane);
+}
+.point-page summary,
+.storage-preview summary,
+.dataset-audit summary {
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--blue);
+    cursor: pointer;
+}
+.point-warning,
+.dataset-audit summary {
+    color: var(--amber);
+}
+.dataset-audit .link {
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+    display: block;
+    padding: 4px;
+}
+.storage-preview pre {
+    max-height: 196px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font: 12px/1.55 var(--mono);
+}
+.storage .lab-grid label:last-child {
+    grid-column: 1/-1;
+}
+.save-destination,
+.point-summary {
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+    gap: 3px;
+    border-radius: 10px;
+    margin-top: 12px;
+    padding: 12px;
+    background: var(--wash);
+}
+.point-summary {
+    border: 1px solid var(--line);
+    background: var(--pane);
+}
+.point-summary small {
+    color: var(--muted);
+}
+.save-destination code {
+    font: 12px/1.5 var(--mono);
+    color: var(--mint);
+}
+.point-again {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 auto 0 0;
+}
+.point-again input {
+    order: -1;
+}
+.dataset-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin: 9px 0;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.dataset-status .link {
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+.dataset-status small {
+    font-size: 11px;
+}
+@media (max-width: 445px) {
+    #lab-dialog:has(.storage) form {
+        padding: 12px 12px 0;
+    }
+    .point-steps li {
+        font-size: 10px;
+        gap: 4px;
+        padding: 8px 4px;
+    }
+    .point-steps li span {
+        height: 16px;
+        min-width: 16px;
+    }
+    .point-page .lab-grid,
+    .storage .lab-grid {
+        grid-template-columns: 1fr;
+    }
+    .point-again {
+        width: 100%;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .point-page:not([hidden]) {
+        animation: lab-arrive 0.18s ease-out;
+    }
+}
+
+.point-inspect {
+    margin: 8px 0;
+}
+.point-inspect > summary {
+    color: var(--blue);
+    font-size: 11px;
+    cursor: pointer;
+}
+.case-search {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+}
+#lab-dialog .actions .point-again {
+    margin-top: 0;
+    font-size: 11px;
+}
+.lab-body .point-page .lab-grid label {
+    overflow-wrap: anywhere;
+}
+.lab-body .point-page .field-tools button {
+    margin: 0;
+}
+@media (max-width: 500px) {
+    #lab-dialog:has(.storage) .actions .point-again {
+        width: 100%;
+    }
+    #lab-dialog:has(.storage) .actions {
+        gap: 5px;
+    }
+    #lab-dialog:has(.storage) .actions button {
+        padding: 4px 6px;
+        font-size: 11px;
+    }
+}

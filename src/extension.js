@@ -190,15 +190,20 @@ class Studio {
     async receive(m) {
         switch (m.type) {
             case 'dataset': {
-                trusted();
-                if (this.job || this.fileDialog) return;
+                const reply = (body) =>
+                    this.send({ type: 'dataset', target: m.target, requestId: m.requestId, ...body });
+                if (this.job || this.fileDialog)
+                    return reply({
+                        error: 'Finish the current operation before working with dataset files.',
+                    });
                 this.fileDialog = true;
                 try {
+                    trusted();
                     const folder = folderOf(this.uri)?.uri || vscode.Uri.file(path.dirname(this.uri.fsPath));
                     const response = await datasetFile(vscode, folder, m);
-                    if (response) this.send({ type: 'dataset', target: m.target, ...response });
+                    reply(response || { action: 'cancelled' });
                 } catch (err) {
-                    this.send({ type: 'dataset', target: m.target, error: err.message });
+                    reply({ error: err.message });
                 } finally {
                     this.fileDialog = false;
                 }

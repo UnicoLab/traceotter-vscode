@@ -1,10 +1,13 @@
 import { el, button, key, duration } from './common';
 import { data } from './values';
 import { dialog, row, hint, field, selection, fold, metrics } from './labControls';
-import { parseDataset, encodeDataset, summarize, compareSuite, MAX_CASES } from './dataset.cjs';
+import { detectFormat, parseDataset, encodeDataset, summarize, compareSuite, MAX_CASES } from './dataset.cjs';
 import sample from '../examples/support.traceotter.yaml';
+import { pointEditor } from './pointEditor';
+import { additions } from './points.cjs';
+import { saveProject, browse, fileStatus, health } from './projectData';
 
-export function datasetEditor(lab, source, format = 'yaml') {
+export function datasetEditor(lab, source, format = lab.dataset.format || 'yaml', file = null) {
     const set = lab.dataset;
     const target = lab.target;
     const current = lab.cases;
@@ -15,6 +18,7 @@ export function datasetEditor(lab, source, format = 'yaml') {
         [
             ['yaml', 'YAML'],
             ['json', 'JSON'],
+            ['jsonl', 'JSONL · one case per line'],
         ],
         format,
     );
@@ -24,14 +28,20 @@ export function datasetEditor(lab, source, format = 'yaml') {
     info.setAttribute('role', 'status');
     const include = el('input');
     include.type = 'checkbox';
+    include.checked = !!set.includePin && !!set.pin && source === undefined;
     const keep = el('input');
     keep.type = 'checkbox';
     keep.checked = true;
+    const importing = source !== undefined && current.length > 0;
+    const mode = selection([
+        ['add', 'Add new IDs to current dataset'],
+        ['replace', 'Replace current dataset'],
+    ]);
     const render = () => encodeDataset(set.name, current, include.checked ? set.pin : null, style.value);
     editor.value = source ?? render();
     const update = () => {
         try {
-            const value = parseDataset(editor.value, target);
+            const value = parseDataset(editor.value, target, format === 'jsonl' ? 'jsonl' : undefined);
             const checks = value.cases.filter((c) => c.expectation || c.contains).length;
             info.textContent =
                 value.cases.length +
@@ -39,6 +49,11 @@ export function datasetEditor(lab, source, format = 'yaml') {
                 checks +
                 ' answer checks' +
                 (value.baseline ? ' · Includes baseline results' : '');
+            if (importing && mode.value === 'add') {
+                const extra = additions(current, value.cases);
+                info.textContent +=
+                    ' · ' + extra.length + ' new · ' + (value.cases.length - extra.length) + ' identical';
+            }
             info.classList.remove('error');
             return value;
         } catch (e) {
@@ -52,6 +67,20 @@ export function datasetEditor(lab, source, format = 'yaml') {
         if (!doc) return false;
         if (lab.s.busy || lab.batch || lab.target !== target)
             throw Error('Target changed. Reopen this form.');
+        if (importing && mode.value === 'add') {
+            const extra = additions(current, doc.cases);
+            if (lab.library.length + extra.length > MAX_CASES)
+                throw Error('Use up to ' + MAX_CASES + ' cases in this panel.');
+            if (extra.length) {
+                lab.library.push(...extra);
+                set.latest = null;
+                set.filter = 'all';
+                set.message = 'Added ' + extra.length + ' cases. Save dataset to keep them in the project.';
+                set.dirty = true;
+            }
+            lab.show('suite');
+            return;
+        }
         const others = lab.library.filter((c) => c.target !== target);
         if (others.length + doc.cases.length > MAX_CASES)
             throw Error('Clear other cases before loading this many rows.');
@@ -63,7 +92,13 @@ export function datasetEditor(lab, source, format = 'yaml') {
             set.counter = 0;
         }
         set.name = doc.name;
+        set.format = style.value;
+        if (source !== undefined) {
+            set.file = file ? { name: file.name, format: file.format, revision: file.revision } : null;
+        }
+        set.includePin = !!doc.baseline;
         set.latest = null;
+        set.dirty = !file || editor.value !== source;
         set.filter = 'all';
         set.message = '';
         lab.show('suite');
@@ -74,8 +109,8 @@ export function datasetEditor(lab, source, format = 'yaml') {
         if (lab.target !== target) return;
         // The entire payload to be saved is visible here. No hidden runtime config.
         const text =
-            style.value === 'json'
-                ? encodeDataset(parsed.name, parsed.cases, parsed.baseline, 'json')
+            style.value !== 'yaml'
+                ? encodeDataset(parsed.name, parsed.cases, parsed.baseline, style.value)
                 : editor.value;
         if (text !== editor.value) {
             editor.value = text;
@@ -98,29 +133,46 @@ export function datasetEditor(lab, source, format = 'yaml') {
         tools.append(field('Include pinned results and answers', include));
     }
     const edited = () => {
+        if (detectFormat(editor.value) === 'jsonl') {
+            format = 'jsonl';
+            style.value = format;
+        }
         update();
     };
     editor.oninput = edited;
     style.onchange = () => {
+        if (!editor.value.trim()) {
+            format = style.value;
+            return;
+        }
         const doc = update();
         if (!doc) {
-            style.value = format;
+            format = style.value;
+            update();
             return;
         }
         format = style.value;
         editor.value = encodeDataset(doc.name, doc.cases, doc.baseline, format);
         update();
     };
+    if (importing) modal.body.append(field('Import behavior', mode));
     modal.body.append(
         hint(
-            'Review inputs, expected answers and notes before saving. Save file writes a local copy. Apply replaces this target’s cases without running them and resets their config.',
+            importing
+                ? 'Add keeps the current file, config and pin. Replace resets cases and config for this target. Review the data before applying it.'
+                : 'Review inputs, expected answers and notes before saving. Save file writes a local copy. Apply replaces this target’s cases without running them and resets their config.',
         ),
         tools,
         field('Dataset contents', editor),
         info,
     );
-    if (set.pin || set.history.length)
-        modal.body.append(field('Keep current history and pin unless the file provides a baseline', keep));
+    const keepLabel = field('Keep current history and pin unless the file provides a baseline', keep);
+    if (set.pin || set.history.length) modal.body.append(keepLabel);
+    mode.onchange = () => {
+        keepLabel.hidden = importing && mode.value === 'add';
+        update();
+    };
+    keepLabel.hidden = importing;
     modal.open();
     update();
 }
@@ -136,6 +188,8 @@ export function reviewAnswer(lab, c) {
     const modal = dialog('Review answer · ' + c.name, 'Apply review', () => {
         if (!lab.cases.includes(c) || lab.batch || lab.s.busy) throw Error('The active cases changed.');
         c.notes = note.value.trim();
+        lab.dataset.dirty = true;
+        lab.dataset.message = '';
         if (accept.checked) {
             c.expectation = { value, subset: false };
             c.result = null;
@@ -245,21 +299,30 @@ export function datasetView(lab, out) {
         hint(
             lab.cases.length
                 ? lab.cases.length + ' cases · ' + target
-                : 'Open a YAML or JSON file, paste a dataset or try the offline Support workflow example.',
+                : 'Create an example from the agent’s input type, import a file or try the support workflow.',
         ),
     );
+    if (set.file) heading.append(fileStatus(lab));
     if (set.message) heading.append(hint(set.message));
     out.append(heading);
+    const create = row(button('Create data point', () => pointEditor(lab), 'primary'));
+    if (lab.ready && !lab.cases.length)
+        create.append(button('Create from trace', () => pointEditor(lab, { trace: true }), 'link'));
+    if (lab.cases.length) create.append(button('Save dataset', () => saveProject(lab), 'link'));
+    out.append(create);
+    health(lab, out, (c) => pointEditor(lab, { existing: c }));
     const files = row(
+        button('Browse project', () => browse(lab)),
         button('Open file…', () => lab.file({ action: 'open', target })),
         button(lab.cases.length ? 'Edit / export' : 'Paste data', () =>
             datasetEditor(lab, lab.cases.length ? undefined : ''),
         ),
     );
+    if (lab.cases.length) files.append(button('Paste more', () => datasetEditor(lab, '', 'yaml'), 'link'));
     out.append(files);
     if (!lab.cases.length) {
         out.append(
-            button('Try support dataset', () => datasetEditor(lab, sample), 'primary'),
+            button('Try support dataset', () => datasetEditor(lab, sample, 'yaml'), 'link'),
             hint(
                 'Files contain data only. Review cases here, then explicitly start a run. Project code and tools may have side effects.',
             ),
@@ -275,6 +338,8 @@ export function datasetView(lab, out) {
                     if (set.pin) {
                         const modal = dialog('Replace suite baseline?', 'Replace', () => {
                             set.pin = set.latest;
+                            set.dirty = true;
+                            set.message = '';
                             lab.show('dataset');
                         });
                         modal.body.append(
@@ -287,6 +352,8 @@ export function datasetView(lab, out) {
                         modal.open();
                     } else {
                         set.pin = set.latest;
+                        set.dirty = true;
+                        set.message = '';
                         lab.show('dataset');
                     }
                 },
@@ -309,7 +376,7 @@ export function datasetView(lab, out) {
     if (set.history.length) out.append(historyChart(set));
     out.append(
         hint(
-            'YAML and JSON exports omit runnable config. Include pinned answers only when appropriate for the destination.',
+            'Exports omit runnable config. Include pinned answers only when appropriate for the destination.',
         ),
     );
 }
