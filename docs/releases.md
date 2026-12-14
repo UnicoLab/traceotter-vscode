@@ -64,7 +64,7 @@ The preferred path is [Microsoft Trusted Publishing](https://code.visualstudio.c
 | Workflow | `release.yml` |
 | Environment | Leave empty |
 
-If the publisher requires a token, use an Actions **secret** named `VSCE_PAT` with Marketplace publishing rights and set the **variable** `MARKETPLACE_AUTH` to `pat`. Keep the token out of Git, logs and chat. Removing the variable disables the Marketplace job while keeping GitHub releases and Pages active.
+Removing the variable disables the Marketplace job while keeping GitHub releases and Pages active. Prefer [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) for all new connections. The workflow never needs a developer’s personal token in the repository.
 
 ## Recover from a failed job
 

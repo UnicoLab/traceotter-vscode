@@ -2,7 +2,7 @@
 
 Use **Run** to try an input, check part of the response, and repeat the same case after changing one field. **Debug** opens the same form and follows the invocation through Microsoft Python Debugger.
 
-Want to compare two executions or run several saved requests? [Open Test Lab](experiments.md).
+Want to compare two executions or run several saved requests? [Open Test Lab](experiments.md) or [import a project dataset](datasets.md).
 
 ## Try a nested request
 

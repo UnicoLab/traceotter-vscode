@@ -16,6 +16,7 @@ nav = [
     { "Follow a packaged agent" = "deployment.md" },
     { "Trace a graph" = "graph.md" },
     { "Test Lab" = "experiments.md" },
+    { "Project datasets" = "datasets.md" },
     { "Test structured inputs" = "testing.md" },
     { "Evaluate retrieval" = "rag.md" },
     { "Follow agent handoffs" = "teams.md" },

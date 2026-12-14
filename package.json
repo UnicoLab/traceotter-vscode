@@ -2,7 +2,7 @@
   "name": "agent-graph-studio",
   "displayName": "TraceOtter",
   "description": "Visualize LangGraph, LangChain and Deep Agents in Python. Compare agent runs, test routes and outputs, debug RAG and profile memory.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "UnicoLab",
   "author": "UnicoLab",
   "license": "Apache-2.0",
@@ -157,7 +157,7 @@
     }
   },
   "scripts": {
-    "build": "esbuild ui/main.js --bundle --platform=browser --target=chrome120 --outfile=media/app.js --minify",
+    "build": "esbuild ui/main.js --bundle --loader:.yaml=text --platform=browser --target=chrome120 --outfile=media/app.js --minify",
     "vscode:prepublish": "npm run build",
     "prepackage": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\"",
     "package": "vsce package --githubBranch main --no-dependencies --out dist/agent-graph-studio.vsix",
@@ -176,7 +176,8 @@
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
     "playwright-core": "^1.65.2",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "yaml": "2.9.1"
   },
   "repository": {
     "type": "git",

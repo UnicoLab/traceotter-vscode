@@ -358,6 +358,9 @@ async function run() {
         assert.match(await details(), /Unexpected visit · handoff/);
         assert.match(await details(), /5 \/ 5 nodes visited/);
         await shot('lab');
+        await frame.getByLabel('Filter cases').selectOption('issues');
+        assert.equal(await frame.locator('.lab-case').count(), 1);
+        await frame.getByLabel('Filter cases').selectOption('all');
         await labButton('Report');
         const report = await frame.getByLabel('Markdown report').inputValue();
         assert.match(report, /Pass/);
@@ -373,6 +376,55 @@ async function run() {
         assert.equal(await frame.locator('.lab-case').count(), 0);
         console.log(
             'Verified baseline, visit comparison, case checks, suite execution, metrics report, recall and clear.',
+        );
+        await labButton('Dataset');
+        await labButton('Try support dataset');
+        const yaml = await labField('Dataset contents').inputValue();
+        assert.match(yaml, /return-window/);
+        await labButton('Apply to panel', '#lab-dialog');
+        assert.equal(await frame.locator('.lab-case').count(), 2);
+        await labButton('Run suite');
+        await labField('Run label').fill('Reviewed questions');
+        await labButton('Start suite', '#lab-dialog');
+        await until(
+            async () => (await frame.locator('.lab-status.Pass').count()) === 2,
+            'first complete dataset',
+        );
+        await labButton('Dataset');
+        await labButton('Pin suite baseline');
+        await labButton('Edit / export');
+        await labField('Include pinned results and answers').check();
+        await labField('Dataset format').selectOption('json');
+        const previous = JSON.parse(await labField('Dataset contents').inputValue());
+        assert.equal(previous.baseline.results.length, 2);
+        assert.equal(previous.cases[0].config, undefined);
+        await labField('Dataset format').selectOption('yaml');
+        await shot('dataset');
+        await labField('Dataset contents').fill(
+            yaml.replace('Can I return my order?', 'Can I exchange a gift?'),
+        );
+        await labButton('Apply to panel', '#lab-dialog');
+        await labButton('Run suite');
+        await labField('Run label').fill('Exchange question');
+        await frame.locator('.suite-config summary').click();
+        await labField('Config override').fill('{"recursion_limit":20}');
+        await labButton('Start suite', '#lab-dialog');
+        await until(
+            async () => (await frame.locator('.lab-status.Fail').count()) === 1,
+            'dataset regression',
+        );
+        await labButton('Compare suite results');
+        assert.match(await details(), /100% → 50%/);
+        assert.match(await details(), /Regressed/);
+        await frame.locator('.dataset-change summary').first().click();
+        await shot('suite');
+        await labButton('Cases · 2');
+        await frame.locator('.lab-case').first().getByRole('button', { name: 'Review answer' }).click();
+        await labField('Reviewer notes').fill('Confirm the exchange policy.');
+        await labButton('Apply review', '#lab-dialog');
+        assert.match(await details(), /Confirm the exchange policy/);
+        console.log(
+            'Verified YAML, JSON, pinned suite, labeled runs, changed answers and reviewer feedback.',
         );
         await openExample('trails');
         await click('#run');
@@ -418,7 +470,9 @@ async function run() {
         await frame.getByRole('button', { name: 'Use as expected' }).click();
         assert.equal(await requestField('filters.hours').inputValue(), '4');
         assert.equal(await frame.locator('#comparison').inputValue(), 'exact');
-        await click('#confirm');
+        // Focus the submit button before the tall dialog scrolls. Its position changes with nested fields.
+        await frame.locator('#confirm').press('Enter');
+        await frame.locator('#configure').waitFor({ state: 'hidden' });
         await until(async () => !!(await frame.locator('.verdict.match').count()), 'rerun and exact output');
         console.log(
             'Verified nested Pydantic inputs, constraints, JSON round trip, differences and a passing rerun.',

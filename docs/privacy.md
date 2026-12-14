@@ -12,7 +12,7 @@ TraceOtter runs local Python processes using your selected interpreter. Use trus
 | Load | Imports saved Python code, calls the selected factory if present and can compile a builder. Top-level statements can have side effects. |
 | Run and Debug | Execute a new invocation. Models, tools and checkpointers can send data, spend money or modify systems. |
 | Resume | Continues a waiting run. A LangGraph node can repeat earlier statements. |
-| Test Lab | Pins and comparisons stay in the panel. Starting a suite runs each selected request with its original config against saved Python code. |
+| Test Lab | Comparisons stay in the panel unless you explicitly save a dataset or copy a report. Starting a suite invokes saved code with the selected inputs and config. |
 | Replay | Navigates captured visits locally. |
 | Stop | Terminates the local worker. External writes and provider requests may already have completed. |
 
@@ -24,7 +24,9 @@ TraceOtter has no telemetry service. Workers set `LANGSMITH_TRACING` and `LANGCH
 
 The inspector can show prompts, state, retrieved text, tool arguments, errors, model output and source locations. Structured credentials and common token or URL patterns are masked on a best-effort basis. Review the actual text before sharing screenshots, debug output or issue reports.
 
-**Test Lab** stores one baseline and up to 20 local cases. A case retains the original input and runnable configuration in the webview, including sensitive values entered by the developer. Budget limits, route rules and expected outputs stay in the webview. A metrics report uses numbered rows, statuses and numeric measurements. Copying is explicit. Review the report before sharing. The footer opens external links only when you follow them.
+**Test Lab** stores up to 200 cases, a pinned trace and optional suite baselines. A case retains the original input and runnable configuration in the webview, including sensitive values entered by the developer. Budget limits, route rules and expected outputs stay in the webview. A metrics report uses numbered rows, statuses and numeric measurements. Copying is explicit. Review the report before sharing. The footer opens external links only when you follow them.
+
+**[Dataset files](datasets.md)** use the VS Code file picker and are written only after an explicit save. Review the original inputs, expectations, notes and checks. Pinned results and model answers can be included by choice. Files exclude runnable config. Treat an imported dataset as untrusted input. Review it before applying and executing it. You can apply an edited dataset without saving it. Clearing panel memory does not remove files.
 
 **Clear** in Trace drops recorded calls and submitted test cases. The extension keeps the original form values in panel memory for reruns. Expected outputs stay in the webview and are never passed to Python. **Copy** writes the displayed snapshot to the clipboard when available. Refreshing, editing source or starting another run replaces the latest trace. Reference judgments stay in the open panel and are never passed to the agent. Close the panel to discard form values and labels. External data stores and files you saved remain independent.
 

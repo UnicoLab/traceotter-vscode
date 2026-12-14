@@ -2766,3 +2766,92 @@ body[data-tab='tests'] #details {
     height: 7px;
     vertical-align: middle;
 }
+
+#lab-dialog:has(.dataset-editor) {
+    width: min(720px, 94vw);
+}
+.lab-body .dataset-editor {
+    white-space: pre;
+    tab-size: 2;
+    min-height: 180px;
+    overflow: auto;
+    line-height: 1.55;
+    border-radius: 6px;
+    padding: 12px;
+}
+.lab-body .case-actions select {
+    width: auto;
+    margin: 0;
+}
+.lab-body .case-actions label {
+    margin: 0;
+}
+.lab-body input[type='checkbox'] {
+    display: inline-block;
+    width: auto;
+    margin: 0 6px 0 0;
+    vertical-align: middle;
+}
+.lab-body label:has(input[type='checkbox']) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.lab-body label:has(input[type='checkbox']) input {
+    order: -1;
+}
+.lab-body .error {
+    color: var(--error);
+}
+.suite-list {
+    max-height: 24vh;
+    overflow: auto;
+}
+.suite-config summary {
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--blue);
+}
+.lab-switch {
+    min-width: 0;
+}
+.lab-switch button {
+    font-size: 11px;
+    padding-inline: 5px;
+}
+.dataset-history {
+    margin-block: 12px;
+}
+.dataset-history-row {
+    display: grid;
+    grid-template-columns: 1fr 0.8fr auto;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    margin: 6px 0;
+}
+.dataset-history-row span {
+    overflow-wrap: anywhere;
+}
+.dataset-history-row small {
+    color: var(--muted);
+}
+.dataset-change {
+    margin: 10px 0;
+    border-radius: 8px;
+    background: var(--pane);
+    border: 1px solid var(--line);
+    padding: 12px;
+    overflow-wrap: anywhere;
+}
+.dataset-change .lab-status {
+    float: right;
+}
+.lab-welcome {
+    overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+    .lab-head {
+        flex-wrap: wrap;
+    }
+}

@@ -2,6 +2,8 @@
 
 Two answers can look equally convincing even when one bypassed a required step. Use **Test Lab** to compare two executions of the same target, then turn the behavior you want into repeatable checks in this VS Code panel.
 
+For reusable business examples, YAML and JSON files, reviewer feedback and comparisons across full runs, [build a project dataset](datasets.md).
+
 ## Catch a route change in two runs
 
 1. Choose **TraceOtter: Create Offline Example → Support workflow**. Save the file. [Set up the interpreter](start.md) if this is your first run.
@@ -34,6 +36,7 @@ Expand the coverage count to find unvisited nodes and jump to them. It combines 
 | Check | What passes |
 | --- | --- |
 | Output | Match the captured output exactly, keep a [selected-field expectation](testing.md), or check completion and the other rules. Use stable fields for nondeterministic answers. |
+| Answer contains | Match a case-sensitive phrase in a string output or choose a top-level string field. |
 | Must visit / Must avoid | A named visit appears at least once or is absent from the observed visits. |
 | Max duration | Agent invocation time stays at or below the millisecond limit. Interpreter startup is separate. |
 | Max tokens | The sum of reported model tokens stays within the limit. Missing or partial usage gives **Incomplete**. A measured zero counts. |
@@ -52,6 +55,6 @@ This check uses the last recorded retrieval or rerank, even when the agent issue
 ## Keep the evidence local
 
 - **Run** beside a case reruns only that case. **Open input** restores its original JSON and config in the normal run form. Edit the values and save a new case to keep both versions.
-- The panel holds one baseline and up to 20 cases across targets. Cases retain their original inputs and config in memory. **Clear lab** removes cases and the pin. **Clear** in Trace also clears the current run and input drafts. Close the panel to discard the session.
+- The panel holds one trace baseline and up to 200 cases across targets. The Dataset view also supports a suite baseline per target. Cases retain their original inputs and config in memory. **Clear lab** removes cases and the pin. **Clear** in Trace also clears the current run and input drafts. Close the panel to discard the session. Files explicitly saved through Dataset remain on disk.
 - Suite runs invoke saved project code sequentially, with profiling and interactive resumes off. Each run can contact real services, incur charges or change data. Reusing a configured thread ID can reuse external state. [Review the execution boundaries](privacy.md).
 - **Report** previews a Markdown table with numbered cases, status, duration, token count and visit count. **Copy Markdown** copies that table. It omits names, paths, prompts, inputs, outputs, configuration and error text. Review the numbers before sharing.
