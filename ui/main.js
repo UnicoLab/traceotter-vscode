@@ -182,6 +182,7 @@ s.lab = new Lab(
         tests.restore(c);
         configure('run', undefined, c.target);
     },
+    (body) => send('dataset', body),
 );
 
 function notice(text = '', error = false) {
@@ -496,6 +497,7 @@ function handle(m) {
         case 'preview': {
             // Keep the cases and pin across edits. Old verdicts no longer describe the saved sources.
             for (const c of s.lab.library) c.result = null;
+            for (const set of s.lab.sets.values()) set.latest = null;
             if (s.tab !== 'architecture') s.project = null;
             notice();
             s.sources = m.graphs;
@@ -552,6 +554,9 @@ function handle(m) {
             if (m.action) configure(m.action);
             break;
         }
+        case 'dataset':
+            s.lab.fileResponse(m);
+            break;
         case 'deployment':
             if (s.project?.mode !== 'deployment' || s.project.mapFile !== m.id) break;
             s.project.map = m.map;

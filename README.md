@@ -33,6 +33,17 @@ The nine examples use local fixtures and scripted responses. You don’t need an
 
 > **Before running your code** · Source preview reads the editor buffer without importing your project. **Load** executes imports and factories. **Run**, **Debug** and **Resume** can call real services, incur costs or change data. Use a test environment and [review what gets captured](docs/privacy.md).
 
+## 📚 Build a test dataset with your users
+
+Collect the questions your users ask, the answers they would accept and the documents the agent should cite. Open **Test Lab → Dataset → Try support dataset** to start with [two offline cases](examples/support.traceotter.yaml). Label the first run, pin the suite, change a prompt or runnable config and rerun. TraceOtter matches results by case ID.
+
+| **Review examples together** | **Check the impact of a change** |
+| --- | --- |
+| [![YAML questions, expectations and reviewer notes in the dataset editor](docs/dataset.png)](docs/dataset.png) | [![Two named suites show a regression and changed answer fields](docs/suite.png)](docs/suite.png) |
+| Save YAML or JSON in your project. Reopen up to 200 cases, including examples prepared by other tools. | Track pass rates, time, regressions, fixes and changed answers. Accept a new expectation only after review. |
+
+[Build your first evaluation dataset →](docs/datasets.md) · [Check a retrieval example →](docs/datasets.md#include-retrieval-evidence)
+
 ## 🧪 Test Lab · Catch a change before it ships
 
 In **Trace**, choose **Pin baseline** after running the support example. Run it again with `{"question":"Help with a delivery"}` and select **Compare runs**. The first step changes the topic. The second takes a different route.

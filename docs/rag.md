@@ -67,4 +67,4 @@ For your own pipeline, propagate stable chunk IDs through preprocessing and rank
 
 ## Check a result on every test run
 
-In **Test Lab**, save a completed case and choose a reference from the last retrieval or reranking stage. Set the top K cutoff and rerun the case alongside your other requests. [Follow the ranked-document walkthrough](experiments.md#guard-a-retrieval-result).
+In **Test Lab**, save a completed case and choose a reference from the last retrieval or reranking stage. Set the top K cutoff and rerun the case alongside your other requests. [Follow the ranked-document walkthrough](experiments.md#guard-a-retrieval-result) or [save the check in a JSON dataset](datasets.md#include-retrieval-evidence).

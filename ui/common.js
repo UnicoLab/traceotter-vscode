@@ -16,6 +16,7 @@ export function icon(name) {
 }
 export function button(text, action, cls = '', glyph) {
     const node = el('button', cls, text);
+    node.type = 'button';
     if (glyph) node.prepend(icon(glyph));
     node.onclick = action;
     return node;

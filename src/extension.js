@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { collect, interpreter, trusted } = require('./python');
 const { page } = require('./webview');
+const { datasetFile } = require('./datasets');
 const { invoke, validateRequest } = require('./runtime');
 const { debug } = require('./debug');
 const { architecture, deployment, destination, exclude } = require('./architecture');
@@ -188,6 +189,21 @@ class Studio {
 
     async receive(m) {
         switch (m.type) {
+            case 'dataset': {
+                trusted();
+                if (this.job || this.fileDialog) return;
+                this.fileDialog = true;
+                try {
+                    const folder = folderOf(this.uri)?.uri || vscode.Uri.file(path.dirname(this.uri.fsPath));
+                    const response = await datasetFile(vscode, folder, m);
+                    if (response) this.send({ type: 'dataset', target: m.target, ...response });
+                } catch (err) {
+                    this.send({ type: 'dataset', target: m.target, error: err.message });
+                } finally {
+                    this.fileDialog = false;
+                }
+                return;
+            }
             case 'deployment': {
                 if (!this.index) return;
                 this.mapping?.abort();

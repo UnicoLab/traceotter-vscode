@@ -42,6 +42,12 @@ Pin a good run, try another request and inspect the first changed visit. Save a 
 
 [![Test Lab highlights a route change in a support workflow](compare.png)](experiments.md)
 
+## Measure a prompt change across a dataset
+
+Collect questions, example answers and retrieval requirements with your users. Save a YAML or JSON file in your project and compare a new run against a pinned suite. [Build a project dataset →](datasets.md)
+
+[![Regression results for a two-case dataset](suite.png)](datasets.md)
+
 ## What are you investigating?
 
 <div class="ot-cards" markdown="1">

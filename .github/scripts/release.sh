@@ -28,6 +28,10 @@ else
 2. Open a trusted Python folder and choose **TraceOtter: Create Offline Example**.
 3. Select **Support workflow** and follow the retry in **Routes**.
 
+**Project datasets** · Build YAML and JSON cases with reviewers. Name each suite run, pin its results, change a prompt or config and see which cases regressed, improved or returned different answers.
+
+[Start a project dataset](https://unicolab.github.io/traceotter-vscode/datasets/) · [Get the offline YAML example](https://github.com/$GITHUB_REPOSITORY/blob/$tag/examples/support.traceotter.yaml)
+
 **Test Lab** · Pin a baseline, change the request and compare the visits, retrieved documents and output fields. Save local regression cases, check latency and token budgets, and copy a metrics-only report.
 
 [Try Test Lab](https://unicolab.github.io/traceotter-vscode/experiments/) · [Contribute](https://github.com/$GITHUB_REPOSITORY/blob/main/CONTRIBUTING.md) · [Follow a packaged agent](https://unicolab.github.io/traceotter-vscode/deployment/) · [Test a Pydantic request](https://unicolab.github.io/traceotter-vscode/testing/) · [Installation guide](https://unicolab.github.io/traceotter-vscode/start/) · [Video tour](https://unicolab.github.io/traceotter-vscode/#tour) · [Verification and updates](https://unicolab.github.io/traceotter-vscode/releases/)

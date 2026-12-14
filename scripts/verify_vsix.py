@@ -56,6 +56,7 @@ def verify(version):
             "media/studio.html",
             "examples/langgraph.json",
             "examples/references.json",
+            "examples/support.traceotter.yaml",
         }
         for directory, extension, names in [
             (
@@ -71,7 +72,7 @@ def verify(version):
             (
                 "src",
                 "js",
-                "architecture debug discovery extension python runtime webview",
+                "architecture datasets debug discovery extension python runtime webview",
             ),
         ]:
             files.update(f"{directory}/{name}.{extension}" for name in names.split())

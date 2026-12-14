@@ -1,0 +1,26 @@
+version: 1
+name: Customer support
+cases:
+  - id: return-window
+    name: Explain the return window
+    notes: Mention the deadline and use a reviewed response.
+    input:
+      question: Can I return my order?
+    expected:
+      topic: returns
+      approved: true
+    match: subset
+    checks:
+      mustVisit: review
+      mustAvoid: handoff
+      field: reply
+      contains: "30 days"
+  - id: delivery
+    name: Route delivery questions to a specialist
+    input:
+      question: Where is my delivery?
+    expected:
+      topic: other
+    match: subset
+    checks:
+      mustVisit: handoff

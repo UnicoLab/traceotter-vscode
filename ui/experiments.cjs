@@ -136,6 +136,15 @@ function evaluateCase(c, run) {
         if (!run.visits.length) unknown.push('No visits captured');
         else if (run.visits.some((v) => v.name === c.avoid)) reasons.push('Unexpected visit · ' + c.avoid);
     }
+    if (c.contains) {
+        const value = c.field
+            ? run.output != null && Object.hasOwn(run.output, c.field)
+                ? run.output[c.field]
+                : undefined
+            : run.output;
+        if (typeof value !== 'string' || !value.includes(c.contains))
+            reasons.push('Missing text' + (c.field ? ' in ' + c.field : '') + ' · ' + c.contains);
+    }
     if (c.document) {
         const batch = finalRanking(run);
         if (!batch) unknown.push('No retrieval stage captured');

@@ -1,107 +1,25 @@
-import { get, el, key, button, duration } from './common';
-import { data, difference } from './values';
+import { el, key, button, duration } from './common';
+import { data } from './values';
 import { snapshot, compareRuns, evaluateCase, report, finalRanking, coverage } from './experiments.cjs';
 
-const hint = (text) => el('p', 'hint', text);
-function row(...children) {
-    const box = el('div', 'case-actions');
-    box.append(...children);
-    return box;
-}
-function field(name, input) {
-    const label = el('label', '', name);
-    input.setAttribute('aria-label', name);
-    label.append(input);
-    return label;
-}
-function selection(options, value) {
-    const node = el('select');
-    for (const [id, title] of options) node.append(new Option(title, id));
-    if (value != null) node.value = value;
-    return node;
-}
-function budget(value) {
-    const node = el('input');
-    node.type = 'number';
-    node.min = '0';
-    node.max = '1000000000';
-    node.placeholder = 'No limit';
-    node.value = value ?? '';
-    return node;
-}
-function dialog(title, confirm, submit, cancel = 'Cancel') {
-    const d = get('lab-dialog');
-    const form = el('form');
-    const name = el('h2', '', title);
-    name.id = 'lab-title';
-    const body = el('div', 'lab-body');
-    const error = el('p', 'error');
-    error.setAttribute('role', 'alert');
-    const accept = el('button', 'primary', confirm);
-    const close = button(cancel, () => d.close());
-    close.type = 'button';
-    const actions = el('div', 'actions');
-    actions.append(close, accept);
-    form.append(name, body, error, actions);
-    form.onsubmit = (e) => {
-        e.preventDefault();
-        try {
-            if (submit() !== false) d.close();
-        } catch (err) {
-            error.textContent = err.message;
-        }
-    };
-    d.replaceChildren(form);
-    d.onclose = () => {
-        d.replaceChildren();
-        d.onclose = null;
-    };
-    return { body, accept, open: () => d.showModal() };
-}
-
-function diffs(container, comparison, previous = 'Baseline', now = 'Current') {
-    for (const item of comparison.changes.slice(0, 8)) {
-        const line = el('div', 'case-diff');
-        line.append(
-            el('code', '', item.path),
-            el('small', '', previous),
-            difference(item.expected),
-            el('small', '', now),
-            difference(item.actual),
-        );
-        container.append(line);
-    }
-    if (comparison.total > 8) container.append(hint('Showing 8 of ' + comparison.total + ' differences.'));
-}
-function fold(title, comparison, open = false, previous, now) {
-    const block = el('details', 'lab-diff');
-    block.open = open;
-    block.append(el('summary', '', title + ' · ' + comparison.total));
-    diffs(block, comparison, previous, now);
-    return block;
-}
-function metrics(pairs) {
-    const stats = el('div', 'lab-stats');
-    for (const [title, number, detail] of pairs) {
-        const stat = el('div');
-        stat.append(el('small', '', title), el('strong', '', number), el('small', '', detail));
-        stats.append(stat);
-    }
-    return stats;
-}
+import { row, hint, field, selection, budget, dialog, fold, metrics } from './labControls';
+import { MAX_CASES, captureSuite, summarize } from './dataset.cjs';
+import { datasetView, datasetEditor, reviewAnswer } from './datasetView';
 const count = (n) => (n == null ? '—' : n.toLocaleString());
 const signed = (n) => (n === 0 ? 'Same' : (n > 0 ? '+' : '−') + count(Math.abs(n)));
 
 export class Lab {
-    constructor(state, actions, execute, restore) {
+    constructor(state, actions, execute, restore, file) {
         this.s = state;
         this.actions = actions;
         this.execute = execute;
         this.restore = restore;
+        this.file = file;
         this.reset();
     }
     reset() {
         this.library = [];
+        this.sets = new Map();
         this.baseline = this.current = this.diff = this.batch = null;
         this.mode = 'suite';
     }
@@ -110,6 +28,21 @@ export class Lab {
     }
     get cases() {
         return this.library.filter((c) => c.target === this.target);
+    }
+    get dataset() {
+        const target = this.target;
+        if (!this.sets.has(target)) this.sets.set(target, { name: target + ' tests', history: [] });
+        return this.sets.get(target);
+    }
+    fileResponse(m) {
+        if (m.target !== this.target || this.batch || this.s.busy) return;
+        if (m.action === 'opened') return datasetEditor(this, m.text, m.format);
+        this.dataset.message = m.error || 'Saved ' + m.name;
+        const feedback = document.querySelector('#lab-dialog[open] .dataset-feedback');
+        if (feedback) {
+            feedback.textContent = this.dataset.message;
+            feedback.classList.toggle('error', !!m.error);
+        } else this.show('dataset');
     }
     get pinned() {
         return this.baseline?.target === this.target;
@@ -142,8 +75,16 @@ export class Lab {
         const target = run.target;
         const name = el('input');
         name.required = true;
-        name.maxLength = 70;
+        name.maxLength = 128;
         name.value = existing?.name || 'Case ' + (this.cases.length + 1);
+        const expectedText = el('input');
+        expectedText.maxLength = 512;
+        expectedText.placeholder = 'Optional phrase';
+        expectedText.value = existing?.contains || '';
+        const textField = el('input');
+        textField.maxLength = 512;
+        textField.placeholder = 'Whole string';
+        textField.value = existing?.field || '';
         const ms = budget(existing?.maxMs);
         const tokens = budget(existing?.maxTokens);
         const names = new Set(
@@ -191,9 +132,26 @@ export class Lab {
                     throw Error('Choose a unique case name.');
                 if (must.value && must.value === avoid.value)
                     throw Error('Choose different required and forbidden visits.');
-                if (!existing && this.library.length >= 20)
-                    throw Error('Remove a case first. Each panel holds up to 20.');
+                if (!existing && this.library.length >= MAX_CASES)
+                    throw Error('Remove a case first. Each panel holds up to ' + MAX_CASES + '.');
+                if (textField.value && !expectedText.value.trim()) throw Error('Provide a phrase to check.');
+                let id = existing?.id;
+                if (!id) {
+                    const base =
+                        name.value
+                            .trim()
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-')
+                            .replace(/^-|-$/g, '')
+                            .slice(0, 64) || 'case';
+                    id = base;
+                    for (let n = 2; this.cases.some((c) => c.id === id); n++) id = base + '-' + n;
+                }
                 const record = {
+                    id,
+                    notes: existing?.notes || '',
+                    contains: expectedText.value,
+                    field: textField.value,
                     name: name.value.trim(),
                     target,
                     input: run.input,
@@ -212,6 +170,7 @@ export class Lab {
                     must: must.value,
                     avoid: avoid.value,
                 };
+                this.dataset.latest = null;
                 if (existing) this.library.splice(this.library.indexOf(existing), 1, record);
                 else this.library.push(record);
                 this.show('suite');
@@ -223,6 +182,8 @@ export class Lab {
             field('Must avoid', avoid),
             field('Max duration · ms', ms),
             field('Max tokens', tokens),
+            field('Answer contains', expectedText),
+            field('Output field', textField),
         );
         if (ids.length) grid.append(field('Required document', ref), field('In final top K', k));
         modal.body.append(
@@ -230,14 +191,29 @@ export class Lab {
             field('Output check', output),
             grid,
             hint(
-                'Input and runnable config stay in this panel until cleared or closed. The suite compares captured values, including any masking or truncation.',
+                'Saved in panel memory. Use Dataset to review and export examples. Captured values may be masked or truncated.',
             ),
         );
         modal.open();
         name.select();
     }
     confirm(cases) {
-        const list = el('ol');
+        const name = el('input');
+        name.maxLength = 100;
+        name.value = 'Run ' + (1 + (this.dataset.counter || 0));
+        const config = el('textarea');
+        config.rows = 3;
+        config.spellcheck = false;
+        config.placeholder = '{}';
+        const advanced = el('details', 'suite-config');
+        advanced.append(
+            el('summary', '', 'Override runnable config for this run'),
+            field('Config override', config),
+            hint(
+                'A JSON object replaces the full config for all selected cases. Leave blank for the original settings. This override stays out of the dataset.',
+            ),
+        );
+        const list = el('ol', 'suite-list');
         for (const c of cases) list.append(el('li', '', c.name));
         const modal = dialog(
             'Run ' + cases.length + (cases.length === 1 ? ' case' : ' cases') + ' · ' + this.target,
@@ -245,20 +221,34 @@ export class Lab {
             () => {
                 if (this.batch || this.s.busy || cases.some((c) => !this.cases.includes(c)))
                     throw Error('Review the current target before running.');
+                const override = config.value.trim() ? JSON.parse(config.value) : undefined;
+                if (
+                    override !== undefined &&
+                    (!override ||
+                        typeof override !== 'object' ||
+                        Array.isArray(override) ||
+                        'callbacks' in override)
+                )
+                    throw Error('Use a JSON config object without callbacks.');
+                if (!name.value.trim()) throw Error('Choose a run label.');
                 for (const c of cases) c.result = null;
-                this.batch = { cases, index: 0 };
+                this.dataset.filter = 'all';
+                this.dataset.latest = null;
+                this.batch = { cases, index: 0, name: name.value.trim(), override };
                 this.next();
             },
         );
         modal.body.append(
+            field('Run label', name),
             list,
+            advanced,
             el(
                 'p',
                 'caution',
                 'Each case imports and runs saved Python code with its original input and config. Models and tools can incur charges or change data. Use a test environment.',
             ),
             hint(
-                'Runs sequentially without profiling or interactive resumes. External services and configured threads may share state.',
+                'A config override replaces the original config. Runs sequentially without profiling or interactive resumes. External services and configured threads may share state.',
             ),
         );
         modal.open();
@@ -266,7 +256,7 @@ export class Lab {
     next() {
         const c = this.batch.cases[this.batch.index];
         this.show('suite');
-        this.execute(c);
+        this.execute(this.batch.override ? { ...c, config: this.batch.override } : c);
     }
     finish() {
         const s = this.s;
@@ -284,6 +274,15 @@ export class Lab {
         if (!queue.stopped && this.current && c.target === s.target && ++queue.index < queue.cases.length)
             this.next();
         else {
+            if (queue.cases.length === this.cases.length && !queue.stopped) {
+                const latest = captureSuite(queue.name, queue.cases);
+                if (latest) {
+                    const set = this.dataset;
+                    set.latest = latest;
+                    set.counter = (set.counter || 0) + 1;
+                    set.history = [summarize(latest), ...set.history].slice(0, 12);
+                }
+            }
             this.batch = null;
             this.show('suite');
         }
@@ -330,6 +329,7 @@ export class Lab {
         for (const [id, name] of [
             ['suite', 'Cases · ' + this.cases.length],
             ['compare', 'Compare'],
+            ['dataset', 'Dataset'],
         ]) {
             const control = button(name, () => this.show(id));
             control.setAttribute('aria-pressed', String(this.mode === id));
@@ -355,11 +355,12 @@ export class Lab {
             }
             return;
         }
-        if (this.mode === 'compare') this.compare(out);
+        if (this.mode === 'dataset') datasetView(this, out);
+        else if (this.mode === 'compare') this.compare(out);
         else this.suite(out);
         const privacy = el('div', 'lab-bottom');
         privacy.append(hint('Local to this panel · ' + (this.target || 'Select a target')));
-        if (this.library.length || this.baseline)
+        if (this.library.length || this.baseline || this.dataset.pin)
             privacy.append(
                 button(
                     'Clear lab',
@@ -432,7 +433,45 @@ export class Lab {
             controls.append(button('Run agent', () => this.actions.configure('run'), 'primary', 'run'));
         if (cases.some((c) => c.result)) controls.append(button('Report', () => this.share(), 'link'));
         out.append(controls);
-        for (const c of cases) {
+        if (this.dataset.latest)
+            out.append(
+                button(
+                    this.dataset.pin ? 'Compare suite results' : 'View dataset results',
+                    () => this.show('dataset'),
+                    'jump',
+                    'activity',
+                ),
+            );
+        const completed = cases.filter((c) => c.result);
+        const filter = completed.length > 1 ? this.dataset.filter || 'all' : 'all';
+        if (completed.length > 1) {
+            const status = selection(
+                [
+                    ['all', 'All cases'],
+                    ['issues', 'Needs review'],
+                    ['pass', 'Passed'],
+                    ['new', 'Unrun'],
+                ],
+                filter,
+            );
+            status.setAttribute('aria-label', 'Filter cases');
+            status.onchange = () => {
+                this.dataset.filter = status.value;
+                this.show('suite');
+            };
+            out.append(status);
+        }
+        const shown = cases.filter(
+            (c) =>
+                filter === 'all' ||
+                (filter === 'pass'
+                    ? c.result?.status === 'Pass'
+                    : filter === 'new'
+                      ? !c.result
+                      : c.result && c.result.status !== 'Pass'),
+        );
+        if (cases.length && !shown.length) out.append(hint('No cases match this filter.'));
+        for (const c of shown) {
             const card = el('section', 'lab-case');
             const r = c.result;
             const head = el('div', 'lab-head');
@@ -441,14 +480,25 @@ export class Lab {
                 el('span', 'lab-status ' + (r?.status || ''), r?.status || 'Unrun'),
             );
             card.append(head);
+            if (
+                c.id !== c.name &&
+                c.id !==
+                    c.name
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '')
+            )
+                card.append(el('small', 'lab-time', c.id));
             const rules = [
                 c.expectation ? (c.expectation.subset ? 'Selected fields' : 'Exact output') : 'Completion',
                 c.document ? 'Top ' + c.k + ' · ' + c.document : '',
+                c.contains ? (c.field || 'Answer') + ' contains “' + c.contains + '”' : '',
                 c.must ? 'Visit ' + c.must : '',
                 c.avoid ? 'Avoid ' + c.avoid : '',
                 c.maxMs != null ? '≤ ' + c.maxMs + ' ms' : '',
                 c.maxTokens != null ? '≤ ' + c.maxTokens + ' tokens' : '',
             ];
+            if (c.notes) card.append(hint(c.notes));
             card.append(hint(rules.filter(Boolean).join(' · ')));
             if (r) {
                 if (r.ms != null)
@@ -462,7 +512,11 @@ export class Lab {
                 for (const reason of r.reasons) card.append(el('p', 'lab-reason', reason));
                 if (r.output?.total)
                     card.append(fold('Output differences', r.output, false, 'Expected', 'Actual'));
-                if ('actual' in r) card.append(data('Captured output', r.actual));
+                if ('actual' in r)
+                    card.append(
+                        data('Captured output', r.actual),
+                        button('Review answer', () => reviewAnswer(this, c), 'link'),
+                    );
             }
             const links = row(
                 button('Run', () => this.confirm([c]), 'link', 'run'),
@@ -471,6 +525,7 @@ export class Lab {
                 button(
                     'Remove',
                     () => {
+                        this.dataset.latest = null;
                         this.library.splice(this.library.indexOf(c), 1);
                         this.show('suite');
                     },
